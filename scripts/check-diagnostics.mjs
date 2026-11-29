@@ -229,5 +229,36 @@ const elseIf = (cond) => analyze(['program e', 'kamus', '  x : integer', 'algori
   ok(E('program a\nalgoritma\n  output(1)\nendfunction')[0].includes("'endfunction' does not match 'program a'"), 'mismatched end keyword');
 }
 
+// functions that can finish without a return; duplicate case labels; integer range
+{
+  const D = (src) => analyze(src).map(d => `L${d.line + 1} ${d.sev === 0 ? 'E' : 'W'} ${d.msg}`);
+  const fn = (body) => `program t\nkamus\n  r : integer\nalgoritma\n  r = f(1)\n  output(r)\nendprogram\n\nfunction f(n : integer) -> integer\nkamus\nalgoritma\n${body}\nendfunction`;
+  const some = D(fn('  if n > 5 then\n    return 1\n  endif'));
+  ok(some.some(m => m === "L9 W Function 'f' can reach endfunction without a return — some paths have no 'return'"), 'return on only some paths is a warning', JSON.stringify(some));
+  for (const [what, body] of [
+    ['if/else', '  if n > 5 then\n    return 1\n  else\n    return 2\n  endif'],
+    ['else-if chain with else', '  if n > 5 then\n    return 1\n  else if n > 2 then\n    return 2\n  else\n    return 3\n  endif'],
+    ['case with else', '  case n of\n    1:\n      return 1\n    else:\n      return 0\n  endcase'],
+    ['while true', '  while true do\n    return n\n  endwhile'],
+    ['repeat', '  repeat\n    return n\n  until n > 0'],
+    ['return after a loop', '  while n > 0 do\n    n = n - 1\n  endwhile\n  return n'],
+  ]) ok(!D(fn(body)).some(m => m.includes('return')), `every path returns: ${what}`);
+  for (const [what, body] of [
+    ['if without else', '  if n > 5 then\n    return 1\n  endif'],
+    ['case without else', '  case n of\n    1:\n      return 1\n  endcase'],
+    ['only inside a for', '  for n = 1 to 3 do\n    return n\n  endfor'],
+  ]) ok(D(fn(body)).some(m => m.includes('can reach endfunction')), `some path misses the return: ${what}`);
+
+  const cas = D('program t\nkamus\n  constant K : integer = 2\n  a : integer\nalgoritma\n  a = 1\n  case a of\n    1:\n      output("x")\n    K:\n      output("k")\n    1, 2:\n      output("y")\n    else:\n      output("z")\n  endcase\nendprogram');
+  ok(cas.filter(m => m.includes('Duplicate case label')).join('|') === "L12 E Duplicate case label '1' — already handled on line 8|L12 E Duplicate case label '2' — already handled on line 10", 'duplicate case labels, constants included', JSON.stringify(cas));
+  const chars = D('program t\nkamus\n  c : char\nalgoritma\n  c = \'a\'\n  case c of\n    \'a\':\n      output(1)\n    \'b\':\n      output(2)\n  endcase\nendprogram');
+  ok(!chars.some(m => m.includes('Duplicate')), 'distinct case labels are fine', JSON.stringify(chars));
+
+  const big = D('program t\nkamus\n  constant M : integer = 2147483647 + 1\n  a : integer\n  r : real\nalgoritma\n  a = 2147483648\n  a = -2147483648\n  r = 3000000000.0\n  output(a, r, M)\nendprogram');
+  ok(big.some(m => m.startsWith('L3 E Integer overflow in constant expression')), 'constant expression overflow', JSON.stringify(big));
+  ok(big.some(m => m.startsWith('L7 E Integer 2147483648 is too big')), 'integer literal beyond the range', JSON.stringify(big));
+  ok(big.filter(m => / E /.test(m)).length === 2, 'the smallest integer and big reals are fine', JSON.stringify(big));
+}
+
 if (fails) { console.error(`\n${fails} failure(s)`); process.exit(1); }
 console.log('\nAll diagnostics checks passed.');

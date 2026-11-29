@@ -185,7 +185,10 @@ function analyzeProgram(text) {
         const a = constEval(e.left, scope), b = constEval(e.right, scope);
         if (!a || !b || !isNum(a.type) || !isNum(b.type)) return null;
         const real = a.type.k === 'real' || b.type.k === 'real';
-        const num = (value) => ({ type: real ? REAL : INT, value });
+        const num = (value) => {
+          if (!real && !T.fitsInt(value)) error(e.span, `Integer overflow in constant expression — integer holds ${T.INT_MIN}..${T.INT_MAX}`);
+          return { type: real ? REAL : INT, value };
+        };
         switch (e.op) {
           case '+': return num(a.value + b.value);
           case '-': return num(a.value - b.value);
@@ -304,7 +307,9 @@ function analyzeProgram(text) {
   }
   function infer(e, cx) {
     switch (e.k) {
-      case 'num': return e.real ? REAL : INT;
+      case 'num':
+        if (!e.real && !T.fitsInt(e.negated ? -e.value : e.value)) error(e.span, `Integer ${src(e.span)} is too big — integer holds ${T.INT_MIN}..${T.INT_MAX}; use real for bigger numbers`);
+        return e.real ? REAL : INT;
       case 'str': return STRING;
       case 'char': return CHAR;
       case 'bool': return BOOL;
@@ -326,6 +331,7 @@ function analyzeProgram(text) {
         return UNKNOWN;
       }
       case 'unary': {
+        if (e.op === '-' && e.operand.k === 'num') e.operand.negated = true; // -2147483648 is in range, 2147483648 is not
         const t = typeOf(e.operand, cx);
         if (e.op === 'not') { if (!isUnknown(t) && t.k !== 'bool') error(e.span, `Type mismatch: 'not' needs a boolean (got ${describe(t)})`); return BOOL; }
         if (isNum(t)) return t.k === 'real' ? REAL : INT;
@@ -438,6 +444,22 @@ function analyzeProgram(text) {
   }
 
   // ---------- statements ----------
+  // a case label's value as a comparable key, or null when it is not a constant; reports nothing
+  function labelKey(e, scope) {
+    switch (e.k) {
+      case 'num': return 'n' + e.value;
+      case 'str': case 'char': return 's' + e.value; // 'a' and "a" match the same value
+      case 'bool': return 'b' + e.value;
+      case 'unary': return e.op === '-' && e.operand.k === 'num' ? 'n' + -e.operand.value : null;
+      case 'name': {
+        const sym = lookup(scope, e.name);
+        if (!sym || sym.kind !== 'const' || !sym.value) return null;
+        const v = sym.value;
+        return (isNum(v.type) ? 'n' : v.type.k === 'bool' ? 'b' : 's') + v.value;
+      }
+    }
+    return null;
+  }
   function condition(e, cx) {
     const t = typeOf(e, cx);
     if (e && !isUnknown(t) && t.k !== 'bool') error(e.span, `Non-boolean condition (got ${describe(t)})`);
@@ -522,8 +544,16 @@ function analyzeProgram(text) {
       case 'case': {
         const t = typeOf(s.expr, cx);
         if (s.expr && T.isCompound(t)) error(s.expr.span, 'case needs a simple value, not a struct or array');
+        const seenLabels = new Map(); // label value -> line it first appeared on
         for (const br of s.branches) {
-          for (const lab of br.labels) { const lt = typeOf(lab, cx); if (!T.isCompound(t) && !T.comparable(t, lt)) error(lab.span, `Case label is ${describe(lt)}, but the case value is ${describe(t)}`); }
+          for (const lab of br.labels) {
+            const lt = typeOf(lab, cx);
+            if (!T.isCompound(t) && !T.comparable(t, lt)) error(lab.span, `Case label is ${describe(lt)}, but the case value is ${describe(t)}`);
+            const key = labelKey(lab, cx.scope);
+            if (key === null) continue;
+            if (seenLabels.has(key)) error(lab.span, `Duplicate case label '${src(lab.span)}' — already handled on line ${seenLabels.get(key) + 1}`);
+            else seenLabels.set(key, lab.span.line);
+          }
           block(br.body, cx);
         }
         if (s.else) block(s.else, cx);
@@ -536,8 +566,10 @@ function analyzeProgram(text) {
   // subprograms first, so the program knows which of its variables they assign
   for (const u of [...units.filter(x => x !== program), ...(program ? [program] : [])]) {
     block(u.body, { unit: u, scope: scopes.get(u), inOutput: false });
-    if (u.kind === 'function' && u.nameSpan && u.closed && !someStmt(u.body, s => s.k === 'return'))
-      warning(u.nameSpan, `Function '${u.name}' never returns — add 'return <value>'`);
+    if (u.kind === 'function' && u.nameSpan && u.closed) {
+      if (!someStmt(u.body, s => s.k === 'return')) warning(u.nameSpan, `Function '${u.name}' never returns — add 'return <value>'`);
+      else if (!alwaysReturns(u.body)) warning(u.nameSpan, `Function '${u.name}' can reach endfunction without a return — some paths have no 'return'`);
+    }
     if (u.kind === 'procedure') { // the spec comment between the header and kamus/algoritma
       const until = u.kamusLine ?? u.algoLine ?? u.startLine + 3;
       let spec = '';
@@ -572,6 +604,19 @@ function someStmt(stmts, pred) {
     if (s.else && someStmt(s.else, pred)) return true;
   }
   return false;
+}
+// does running these statements always end in a return? Loops other than repeat may run zero
+// times; 'while true' can only be left by returning.
+function alwaysReturns(stmts) {
+  return stmts.some((s) => {
+    switch (s.k) {
+      case 'return': return true;
+      case 'if': case 'case': return !!s.else && alwaysReturns(s.else) && s.branches.every(b => alwaysReturns(b.body));
+      case 'repeat': return alwaysReturns(s.body);
+      case 'while': return !!s.cond && s.cond.k === 'bool' && s.cond.value === true;
+    }
+    return false;
+  });
 }
 function someExpr(e, pred) {
   if (!e) return false;

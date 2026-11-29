@@ -12,13 +12,15 @@ class RunSession {
   /**
    * @param {string} text program source
    * @param {(data: string) => void} write raw terminal output
-   * @param {{onEnd?: (result: any) => void, opts?: object}} [options]
+   * @param {{onEnd?: (result: any) => void, opts?: object, limitHint?: string}} [options]
+   *   limitHint is added to the step-limit error, to say where the limit is set
    */
   constructor(text, write, options = {}) {
     this.text = text;
     this.write = write;
     this.onEnd = options.onEnd || (() => {});
     this.opts = options.opts || {};
+    this.limitHint = options.limitHint || '';
     this.running = false;
     this.waiting = false; // the program is blocked in input()
     this.line = ''; // what the user is typing
@@ -56,7 +58,10 @@ class RunSession {
   finish(result) {
     if (!this.running) return;
     this.running = false;
-    if (result && result.error) this.write(`${RED}Runtime error at line ${result.error.line + 1}: ${result.error.msg}${RESET}\r\n`);
+    if (result && result.error) {
+      const hint = result.error.msg.startsWith('Execution limit exceeded') ? this.limitHint : '';
+      this.write(`${RED}Runtime error at line ${result.error.line + 1}: ${result.error.msg}${hint}${RESET}\r\n`);
+    }
     else if (result && result.staticErrors) this.write(`${RED}Cannot run: ${result.staticErrors.length} error(s).${RESET}\r\n`);
     else if (result) this.write(`${DIM}--- done ---${RESET}\r\n`);
     this.onEnd(result);

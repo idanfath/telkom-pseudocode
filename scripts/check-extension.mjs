@@ -1,4 +1,5 @@
-// Extension wiring against a fake `vscode` module: activation, Run in a terminal, Check File, rename.
+// Extension wiring against a fake `vscode` module: activation, Run in a terminal, Check File, rename,
+// definition, references, hover, outline.
 // Also the terminal session on its own (lang/run-session.js needs no VS Code).
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,8 +27,8 @@ const origLoad = Module._load;
 Module._load = function (req, ...rest) { return req === 'vscode' ? vscode : origLoad.call(this, req, ...rest); };
 const ext = require('./extension.js');
 
-function scenario({ docs = [], active = null } = {}) {
-  const log = { channels: [], sets: new Map(), terminals: [], handlers: {}, commands: {}, rename: null };
+function scenario({ docs = [], active = null, config = {} } = {}) {
+  const log = { channels: [], sets: new Map(), terminals: [], handlers: {}, commands: {}, rename: null, providers: {} };
   const ev = (name) => (fn) => { log.handlers[name] = fn; return { dispose() {} }; };
   const disposable = { dispose() {} };
   Object.assign(vscode, {
@@ -37,7 +38,15 @@ function scenario({ docs = [], active = null } = {}) {
     CompletionItem: class { constructor(label, kind) { Object.assign(this, { label, kind }); } },
     CompletionItemKind: {},
     SnippetString: class { constructor(v) { this.value = v; } },
-    MarkdownString: class { constructor(v) { this.value = v; } },
+    MarkdownString: class {
+      constructor(v = '') { this.value = v; }
+      appendCodeblock(code, lang) { this.value += `\n\`\`\`${lang}\n${code}\n\`\`\`\n`; return this; }
+      appendText(t) { this.value += t; return this; }
+    },
+    Location: class { constructor(uri, range) { Object.assign(this, { uri, range }); } },
+    Hover: class { constructor(contents, range) { Object.assign(this, { contents, range }); } },
+    DocumentSymbol: class { constructor(name, detail, kind, range, selectionRange) { Object.assign(this, { name, detail, kind, range, selectionRange, children: [] }); } },
+    SymbolKind: { Module: 1, Method: 5, Function: 11, Variable: 12, Constant: 13, Struct: 22 },
     WorkspaceEdit: class { constructor() { this.edits = []; } replace(uri, range, text) { this.edits.push(text); } },
     EventEmitter: class {
       constructor() { this.listeners = []; this.event = (fn) => { this.listeners.push(fn); return disposable; }; }
@@ -48,9 +57,14 @@ function scenario({ docs = [], active = null } = {}) {
       createDiagnosticCollection: () => ({ set: (uri, ds) => log.sets.set(uri, ds), delete: (uri) => log.sets.delete(uri), dispose() {} }),
       registerCompletionItemProvider: () => disposable,
       registerRenameProvider: (sel, p) => { log.rename = p; return disposable; },
+      registerDefinitionProvider: (sel, p) => { log.providers.definition = p; return disposable; },
+      registerReferenceProvider: (sel, p) => { log.providers.references = p; return disposable; },
+      registerHoverProvider: (sel, p) => { log.providers.hover = p; return disposable; },
+      registerDocumentSymbolProvider: (sel, p) => { log.providers.symbols = p; return disposable; },
     },
     workspace: {
       textDocuments: docs,
+      getConfiguration: (section) => ({ get: (key) => config[`${section}.${key}`] }),
       onDidOpenTextDocument: ev('open'), onDidChangeTextDocument: ev('change'),
       onDidSaveTextDocument: ev('save'), onDidCloseTextDocument: ev('close'),
     },
@@ -182,6 +196,29 @@ const prog = (algo, kamus = '  n : integer') => `program t\nkamus\n${kamus}\nalg
   msg = '';
   try { log.rename.prepareRename(p, { line: 3, character: 2 }); } catch (e) { msg = e.message; }
   ok(/Cannot rename/.test(msg), 'a keyword cannot be renamed', msg);
+}
+
+// definition, references, hover, outline: positions turned into VS Code objects
+{
+  const p = doc('p', prog('  n = 1\n  output(n)'));
+  const log = scenario({ active: p });
+  const def = log.providers.definition.provideDefinition(p, { line: 5, character: 9 });
+  ok(def && def.uri === 'p' && JSON.stringify(def.range.a) === '[2,2,2,3]', 'definition jumps to the kamus declaration', JSON.stringify(def));
+  ok(log.providers.definition.provideDefinition(p, { line: 3, character: 2 }) === null, 'no definition on a keyword');
+  const refs = log.providers.references.provideReferences(p, { line: 4, character: 2 }, { includeDeclaration: true });
+  ok(refs.length === 3 && refs.every(r => r.uri === 'p'), 'references include the declaration', JSON.stringify(refs));
+  ok(log.providers.references.provideReferences(p, { line: 4, character: 2 }, { includeDeclaration: false }).length === 2, 'references without the declaration');
+  const hover = log.providers.hover.provideHover(p, { line: 4, character: 2 });
+  ok(hover && hover.contents.value.includes('n : integer') && hover.contents.value.includes('Variable'), 'hover shows the type', JSON.stringify(hover));
+  const syms = log.providers.symbols.provideDocumentSymbols(p);
+  ok(syms.length === 1 && syms[0].name === 't' && syms[0].kind === 1 && syms[0].children[0].name === 'n' && syms[0].children[0].kind === 12, 'outline: the program and its kamus', JSON.stringify(syms));
+}
+// Run: the maxSteps setting reaches the runner, and the limit error says where to change it
+{
+  const log = scenario({ active: doc('p', prog('  n = 0\n  while n < 1000 do\n    n = n + 1\n  endwhile\n  output(n)')), config: { 'telkomPseudocode.maxSteps': 50 } });
+  log.run(); log.term().pty.open();
+  ok(await until(() => plain(log.term().screen).includes('Runtime error')) && plain(log.term().screen).includes('after 50 steps') && plain(log.term().screen).includes('telkomPseudocode.maxSteps setting'), 'maxSteps setting limits the run', JSON.stringify(log.term().screen));
+  log.term().pty.close();
 }
 
 if (fails) { console.error(`\n${fails} failure(s)`); process.exit(1); }

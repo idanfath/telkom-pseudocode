@@ -1,5 +1,5 @@
 // Half-typed and damaged code must never crash anything: the editor calls the checker,
-// completion and rename on every keystroke. Each sample is cut short at every line and at
+// completion, rename, hover and outline on every keystroke. Each sample is cut short at every line and at
 // many character positions, and has single tokens deleted; every result must be a normal one.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -12,6 +12,7 @@ const { analyzeProgram } = require('./lang/analyzer.js');
 const { runProgram } = require('./lang/interpreter.js');
 const { complete } = require('./lang/completion.js'); // the throwing versions: the public ones swallow errors
 const { renameRanges } = require('./lang/rename.js');
+const { raw: nav } = require('./lang/navigate.js');
 const { tokenize } = require('./lang/lexer.js');
 
 let fails = 0, cases = 0;
@@ -25,8 +26,9 @@ function exercise(src) {
   const lines = src.split('\n');
   const last = lines.length - 1;
   for (const [l, c] of [[last, lines[last].length], [Math.floor(last / 2), 3], [Math.floor(last / 3), 9]]) {
-    try { complete(src, l, c); renameRanges(src, l, c); } catch (e) { fail('editor feature threw', src, e); }
+    try { complete(src, l, c); renameRanges(src, l, c); nav.definitionAt(src, l, c); nav.referencesAt(src, l, c); nav.hoverAt(src, l, c); } catch (e) { fail('editor feature threw', src, e); }
   }
+  try { nav.documentSymbols(src); } catch (e) { fail('outline threw', src, e); }
 }
 
 const files = ['samples/hello.pseudo', 'samples/all-constructs.pseudo', 'samples/linkedlist.pseudo', 'samples/bad.pseudo',
@@ -46,5 +48,5 @@ for (const f of files) {
 }
 
 if (fails) { console.error(`\n${fails} failure(s) in ${cases} damaged programs`); process.exit(1); }
-console.log(`ok: ${cases} damaged programs: checker, runner, completion and rename all stayed up`);
+console.log(`ok: ${cases} damaged programs: checker, runner, completion, rename and navigation all stayed up`);
 console.log('\nAll robustness checks passed.');

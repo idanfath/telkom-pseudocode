@@ -2,7 +2,7 @@
 // tpseudo: run or check Telkom pseudocode files from a terminal.
 //
 //   tpseudo [run] <file>      check the file, then run it; input() reads from stdin
-//   tpseudo check <file>...   report errors and warnings without running
+//   tpseudo check <file>...   report errors and warnings without running ('-' reads stdin)
 //
 // Exit codes: 0 ok, 1 static errors, 2 runtime error, 3 usage or file error, 130 interrupted.
 'use strict';
@@ -17,9 +17,10 @@ const EXIT = { OK: 0, STATIC: 1, RUNTIME: 2, USAGE: 3 };
 const USAGE = `Usage:
   tpseudo [run] <file>       check the file, then run it (input() reads stdin)
   tpseudo check <file>...    report errors and warnings without running
+                             (use - as the file to check what is piped in)
 
 Options:
-  --max-steps <n>   stop the program after n steps (default 500000, 0 = no limit)
+  --max-steps <n>   stop the program after n steps (default 10000000, 0 = no limit)
   --no-check        run even when the checker finds errors
   --no-color        plain output (also when NO_COLOR is set)
   -h, --help        show this help
@@ -50,6 +51,15 @@ function parseArgs(argv) {
   return o;
 }
 
+// Source text from a file, or from stdin for '-'. UTF-8 by default; a byte order mark marks
+// UTF-16, as Windows Notepad's "Unicode" saves it. (The parser drops a UTF-8 mark itself.)
+function readSource(f) {
+  const buf = fs.readFileSync(f === '-' ? 0 : f);
+  if (buf[0] === 0xff && buf[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf.subarray(2));
+  if (buf[0] === 0xfe && buf[1] === 0xff) return new TextDecoder('utf-16be').decode(buf.subarray(2));
+  return buf.toString('utf8');
+}
+
 function main() {
   let o;
   try { o = parseArgs(process.argv.slice(2)); }
@@ -63,10 +73,11 @@ function main() {
 
   if (!o.files.length) { process.stderr.write(`tpseudo: no file given\n\n${USAGE}\n`); return EXIT.USAGE; }
   if (o.cmd === 'run' && o.files.length > 1) { process.stderr.write('tpseudo: run takes one file\n'); return EXIT.USAGE; }
+  if (o.cmd === 'run' && o.files[0] === '-') { process.stderr.write("tpseudo: run needs a file — stdin is the program's input (use 'check -' to check piped code)\n"); return EXIT.USAGE; }
 
   const sources = [];
   for (const f of o.files) {
-    try { sources.push({ file: f, text: fs.readFileSync(f, 'utf8') }); }
+    try { sources.push({ file: f === '-' ? '<stdin>' : f, text: readSource(f) }); }
     catch (e) { process.stderr.write(`tpseudo: cannot read ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}\n`); return EXIT.USAGE; }
   }
 
@@ -126,7 +137,8 @@ function run(text, o, c) {
         rl.close();
         process.stdin.destroy();
         if (result && result.error) {
-          process.stderr.write(c.red(`Runtime error at line ${result.error.line + 1}: ${result.error.msg}`) + '\n');
+          const hint = result.error.msg.startsWith('Execution limit exceeded') ? ' — raise it with --max-steps' : '';
+          process.stderr.write(c.red(`Runtime error at line ${result.error.line + 1}: ${result.error.msg}${hint}`) + '\n');
           resolve(EXIT.RUNTIME);
         } else if (result && result.staticErrors) {
           process.stderr.write(c.red(`Cannot run: ${result.staticErrors.length} error(s).`) + '\n');

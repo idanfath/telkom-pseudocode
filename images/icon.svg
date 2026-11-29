@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#c41e34"/>
+  <!-- program / kamus / algoritma: an outline of indented pseudocode lines -->
+  <g fill="#ffffff">
+    <rect x="44" y="52" width="104" height="18" rx="9"/>
+    <rect x="72" y="86" width="72" height="18" rx="9" opacity="0.75"/>
+    <rect x="72" y="120" width="96" height="18" rx="9" opacity="0.75"/>
+    <rect x="100" y="154" width="40" height="18" rx="9" opacity="0.55"/>
+    <rect x="44" y="188" width="76" height="18" rx="9"/>
+  </g>
+  <!-- run -->
+  <circle cx="184" cy="178" r="42" fill="#ffffff"/>
+  <path d="M170 156 L206 178 L170 200 Z" fill="#b01a2f" stroke="#b01a2f" stroke-width="6" stroke-linejoin="round"/>
+</svg>

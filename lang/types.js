@@ -23,6 +23,10 @@ const NIL = Object.freeze({ k: 'nil' });
 const UNKNOWN = Object.freeze({ k: 'unknown' });
 const BASE = { integer: INT, real: REAL, char: CHAR, boolean: BOOL, string: STRING };
 
+// integer is 32-bit: a result outside this range is an overflow error, not a silently wrong number
+const INT_MIN = -2147483648, INT_MAX = 2147483647;
+const fitsInt = (v) => v >= INT_MIN && v <= INT_MAX;
+
 const isUnknown = (t) => t.k === 'unknown';
 const isInt = (t) => t.k === 'int' || t.k === 'subrange';
 const isNum = (t) => isInt(t) || t.k === 'real';
@@ -69,4 +73,4 @@ function describe(t) {
   }
 }
 
-module.exports = { INT, REAL, CHAR, BOOL, STRING, NIL, UNKNOWN, BASE, isUnknown, isInt, isNum, isCompound, isSimple, sameType, assignable, comparable, describe };
+module.exports = { INT, REAL, CHAR, BOOL, STRING, NIL, UNKNOWN, BASE, INT_MIN, INT_MAX, fitsInt, isUnknown, isInt, isNum, isCompound, isSimple, sameType, assignable, comparable, describe };

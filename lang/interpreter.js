@@ -1,6 +1,6 @@
 // Runner: walks the analyzed syntax tree. No dependencies.
 // runProgram(text, inputText = '', opts = {}) -> {output, error, staticErrors, leaks}
-//   opts.maxSteps      step limit (default 500000)
+//   opts.maxSteps      step limit (default 10000000; Infinity for none)
 //   opts.ignoreStatic  run even when the checker found errors (tests)
 //   opts.onOutput      called with each output line as it is printed
 //   opts.readLine      called when input() needs another line; returns a string, or null at end of input
@@ -10,7 +10,7 @@ const { analyzeProgram } = require('./analyzer');
 const T = require('./types');
 
 const RECURSION_CAP = 1000;
-const DEFAULT_STEP_CAP = 500000;
+const DEFAULT_STEP_CAP = 10000000; // about a second: a step is one statement, or one pass of a loop
 const MAX_ARRAY = 1000000;
 
 class RTError extends Error {
@@ -46,6 +46,12 @@ const EMPTY = [];
 const RET_VOID = { value: null };
 const isNum = (v) => v.tag === 'int' || v.tag === 'real';
 const TAG_NAME = { int: 'integer', real: 'real', char: 'char', bool: 'boolean', str: 'string', nil: 'NIL', ptr: 'pointer', arr: 'array' };
+// an integer result, or an overflow error when it does not fit in 32 bits
+function int(line, v) {
+  if (T.fitsInt(v)) return V.int(v);
+  const shown = Number.isSafeInteger(v) ? ` (${v})` : ''; // past 2^53 the double is no longer the exact result
+  throw new RTError(line, `Integer overflow${shown}: integer holds ${T.INT_MIN}..${T.INT_MAX} — use real for bigger numbers`);
+}
 const typeName = (v) => (v.tag === 'struct' ? v.type.name : TAG_NAME[v.tag]);
 function describeVal(v) {
   if (v.tag === 'ptr') return v.cell ? `pointer to ${T.describe(v.cell.type)}` : 'pointer';
@@ -83,7 +89,7 @@ function execute(model, inputText, opts, output) {
   /** @type {Map<string, Ref>} */
   let globals = new Map();
 
-  const tick = (line) => { if (++steps > stepCap) throw new RTError(line, 'Execution limit exceeded (possible infinite loop)'); };
+  const tick = (line) => { if (++steps > stepCap) throw new RTError(line, `Execution limit exceeded after ${stepCap} steps (possible infinite loop)`); };
   const emit = (line) => { output.push(line); if (opts.onOutput) opts.onOutput(line); };
 
   // ---------- storage ----------
@@ -227,7 +233,7 @@ function execute(model, inputText, opts, output) {
   function evalExpr(e, env) {
     const line = e.span.line;
     switch (e.k) {
-      case 'num': return e.val || (e.val = e.real ? V.real(e.value) : V.int(e.value));
+      case 'num': return e.val || (e.val = e.real ? V.real(e.value) : int(line, e.value));
       case 'str': return e.val || (e.val = V.str(e.value));
       case 'char': return e.val || (e.val = V.char(e.value));
       case 'bool': return e.value ? TRUE : FALSE;
@@ -252,10 +258,11 @@ function execute(model, inputText, opts, output) {
         return { tag: 'ptr', cell: b.cell };
       }
       case 'unary': {
+        if (e.op === '-' && e.operand.k === 'num' && !e.operand.real) return int(line, -e.operand.value); // -2147483648
         const v = evalExpr(e.operand, env);
         if (e.op === 'not') { if (v.tag !== 'bool') throw new RTError(line, 'Non-boolean condition'); return v.v ? FALSE : TRUE; }
         if (!isNum(v)) throw new RTError(line, `Type mismatch: cannot negate ${typeName(v)}`);
-        return v.tag === 'int' ? V.int(-v.v) : V.real(-v.v);
+        return v.tag === 'int' ? int(line, -v.v) : V.real(-v.v);
       }
       case 'binary': return evalBinary(e, env);
       case 'call': {
@@ -285,9 +292,9 @@ function execute(model, inputText, opts, output) {
       case '+':
         if (a.tag === 'str' && b.tag === 'str') return V.str(a.v + b.v);
         if (!numeric) throw mismatch();
-        return real ? V.real(a.v + b.v) : V.int(a.v + b.v);
-      case '-': if (!numeric) throw mismatch(); return real ? V.real(a.v - b.v) : V.int(a.v - b.v);
-      case '*': if (!numeric) throw mismatch(); return real ? V.real(a.v * b.v) : V.int(a.v * b.v);
+        return real ? V.real(a.v + b.v) : int(line, a.v + b.v);
+      case '-': if (!numeric) throw mismatch(); return real ? V.real(a.v - b.v) : int(line, a.v - b.v);
+      case '*': if (!numeric) throw mismatch(); return real ? V.real(a.v * b.v) : int(line, a.v * b.v);
       case '/':
         if (a.tag === 'int' && b.tag === 'int') throw new RTError(line, "Type mismatch: 'integer / integer' not allowed — use div");
         if (!numeric) throw mismatch();
@@ -296,7 +303,7 @@ function execute(model, inputText, opts, output) {
       case 'div':
         if (!numeric) throw mismatch();
         if (b.v === 0) throw new RTError(line, 'Division by zero');
-        return real ? V.real(a.v / b.v) : V.int(Math.trunc(a.v / b.v)); // real div real: unconfirmed with lecturer
+        return real ? V.real(a.v / b.v) : int(line, Math.trunc(a.v / b.v)); // real div real: unconfirmed with lecturer
       case 'mod':
         if (!numeric) throw mismatch();
         if (b.v === 0) throw new RTError(line, 'Modulo by zero');
@@ -567,6 +574,7 @@ function execute(model, inputText, opts, output) {
     switch (type.k) {
       case 'int': case 'subrange':
         if (!/^[+-]?\d+$/.test(tok)) throw invalid('integer');
+        if (!T.fitsInt(Number(tok))) throw new RTError(line, `Input '${tok}' for '${name}' is outside the integer range [${T.INT_MIN}..${T.INT_MAX}]`);
         return checkFits(type, V.int(parseInt(tok, 10)), 'input', name, line);
       case 'real': if (!/^[+-]?(\d+\.\d*|\d*\.\d+|\d+)$/.test(tok)) throw invalid('real'); return V.real(parseFloat(tok));
       case 'bool': if (tok !== 'true' && tok !== 'false') throw invalid('boolean'); return tok === 'true' ? TRUE : FALSE;

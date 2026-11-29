@@ -10,3 +10,4 @@ dist/**
 .npmignore
 skills/**
 .claude-plugin/**
+images/icon.svg

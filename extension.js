@@ -1,4 +1,5 @@
-// VS Code wiring only: diagnostics, Check File, Run File (in a terminal), completion, rename.
+// VS Code wiring only: diagnostics, Check File, Run File (in a terminal), completion, rename,
+// go to definition, find references, hover and outline.
 // Everything about the language itself lives in lang/ and has no VS Code dependency.
 let vscode;
 try { vscode = require('vscode'); } catch { vscode = null; }
@@ -7,6 +8,7 @@ const { tokenize } = require('./lang/lexer');
 const { RunSession } = require('./lang/run-session');
 const { getCompletions } = require('./lang/completion');
 const { findRenameRanges, isValidNewName } = require('./lang/rename');
+const { definitionAt, referencesAt, hoverAt, documentSymbols } = require('./lang/navigate');
 
 const LANG = 'telkom-pseudocode';
 const SEL = { language: LANG };
@@ -71,7 +73,9 @@ function activate(context) {
   const startRun = (text) => {
     if (session) session.kill();
     screen.fire(CLEAR_SCREEN);
-    session = new RunSession(text, (data) => screen.fire(data));
+    const n = vscode.workspace.getConfiguration ? Number(vscode.workspace.getConfiguration('telkomPseudocode').get('maxSteps')) : NaN;
+    const maxSteps = n === 0 ? Infinity : Number.isInteger(n) && n > 0 ? n : undefined;
+    session = new RunSession(text, (data) => screen.fire(data), { opts: { maxSteps }, limitHint: ' — raise it with the telkomPseudocode.maxSteps setting' });
     session.start();
   };
   const closeRun = () => {
@@ -137,6 +141,42 @@ function activate(context) {
       return edit;
     },
   }));
+
+  // ---------- definition, references, hover, outline ----------
+  const range = (s) => new vscode.Range(s.line, s.col, s.endLine ?? s.line, s.endCol);
+  context.subscriptions.push(
+    vscode.languages.registerDefinitionProvider(SEL, {
+      provideDefinition(doc, pos) {
+        const s = definitionAt(doc.getText(), pos.line, pos.character);
+        return s ? new vscode.Location(doc.uri, range(s)) : null;
+      },
+    }),
+    vscode.languages.registerReferenceProvider(SEL, {
+      provideReferences: (doc, pos, ctx) => referencesAt(doc.getText(), pos.line, pos.character, !ctx || ctx.includeDeclaration !== false)
+        .map(s => new vscode.Location(doc.uri, range(s))),
+    }),
+    vscode.languages.registerHoverProvider(SEL, {
+      provideHover(doc, pos) {
+        const h = hoverAt(doc.getText(), pos.line, pos.character);
+        if (!h) return null;
+        const md = new vscode.MarkdownString();
+        md.appendCodeblock(h.code, LANG);
+        if (h.note) md.appendText(h.note);
+        return new vscode.Hover(md, range(h.range));
+      },
+    }),
+    vscode.languages.registerDocumentSymbolProvider(SEL, {
+      provideDocumentSymbols(doc) {
+        const KIND = { program: 'Module', function: 'Function', procedure: 'Method', var: 'Variable', const: 'Constant', type: 'Struct' };
+        const toSym = (i) => {
+          const sym = new vscode.DocumentSymbol(i.name, i.detail, vscode.SymbolKind[KIND[i.kind]], range(i.range), range(i.selection));
+          sym.children = i.children.map(toSym);
+          return sym;
+        };
+        return documentSymbols(doc.getText()).map(toSym);
+      },
+    }),
+  );
 }
 
 function deactivate() {}

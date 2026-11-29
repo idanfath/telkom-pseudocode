@@ -6,6 +6,15 @@
 - The skill tells the assistant to check whole programs with `npx telkom-pseudocode check` and fix what it reports, and that the lecturer's version wins where course material differs.
 - `npm run check` checks every example in the skill against the checker (`scripts/check-skill.mjs`).
 - Each standalone executable also comes as a `.tar.xz` (Linux, macOS) or `.zip` (Windows), 3–4× smaller to download; the raw files stay. `npm run build:bin` makes both (`scripts/pack-bin.mjs`).
+- Fixed: `integer` arithmetic past the safe range printed wrong numbers (`2147483647 * 2147483647` gave `4611686014132420600`). `integer` is now 32-bit: a result, input or literal outside `-2147483648..2147483647` is an `Integer overflow` error. ⚠️ The 32-bit range is not confirmed with a lecturer.
+- Fixed: a file saved with a UTF-8 byte order mark (as Notepad does) was full of `Unexpected character` errors. The command line also reads UTF-16 files.
+- Fixed: honest loops hit the step limit (`for i = 1 to 400000` with an `output` stopped at 249,999). The default limit is now 10,000,000 steps, about a second of running, and the extension has a `telkomPseudocode.maxSteps` setting. The limit error says how to raise it.
+- Fixed: an input line longer than 64 KB was cut short without a word, and the cut could split a character. Long lines now arrive whole.
+- The checker warns when a function can reach `endfunction` without a `return` (it only warned when there was no `return` at all), and reports duplicate `case` labels.
+- Hover, Go to Definition, Find All References and an outline of the file's programs, subprograms and declarations.
+- `tpseudo check -` checks code piped in on stdin.
+- The extension has an icon. `package.json` states the Node version the command line needs (18+).
+- CI: every push runs the checks on Linux, Windows and macOS, and runs each standalone executable on its own OS.
 - README: the structure rule is "no blank lines between `program` / `kamus` / `algoritma` / `endprogram`" (it read as if blank lines were required).
 
 ## 0.9.1

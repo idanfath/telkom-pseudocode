@@ -3,6 +3,8 @@
 import { spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const cli = join(root, 'bin', 'tpseudo.js');
@@ -32,7 +34,7 @@ r = tp(['samples/run/err_divzero.pseudo']);
 ok(r.code === 2 && r.err.includes('Runtime error at line 5: Division by zero'), 'runtime error exits 2', show(r));
 
 r = tp(['--max-steps', '10', 'samples/run/run_fact.pseudo']);
-ok(r.code === 2 && r.err.includes('Execution limit exceeded'), '--max-steps', show(r));
+ok(r.code === 2 && r.err.includes('Execution limit exceeded after 10 steps') && r.err.includes('raise it with --max-steps'), '--max-steps', show(r));
 
 r = tp(['samples/bad.pseudo']);
 ok(r.code === 1 && r.out === '' && r.err.includes("samples/bad.pseudo:4:3: error: Duplicate declaration 'x'") && r.err.includes('Cannot run'), 'static errors block the run, exit 1', show(r));
@@ -57,6 +59,30 @@ ok(r.code === 3, 'run takes one file', show(r));
 
 r = tp(['--help']);
 ok(r.code === 0 && r.out.includes('Usage:'), '--help', show(r));
+
+// encodings Windows editors save: UTF-8 with a byte order mark, UTF-16 (Notepad's "Unicode")
+{
+  const dir = mkdtempSync(join(tmpdir(), 'tpseudo-check-'));
+  const hello = readFileSync(join(root, 'samples/run/run_hello.pseudo'), 'utf8');
+  const enc = {
+    'utf8-bom': Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(hello, 'utf8')]),
+    'utf16le': Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(hello, 'utf16le')]),
+    'utf16be': Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(hello, 'utf16le').swap16()]),
+  };
+  for (const [name, bytes] of Object.entries(enc)) {
+    const f = join(dir, name + '.pseudo');
+    writeFileSync(f, bytes);
+    r = tp([f], 'Budi 7\n');
+    ok(r.code === 0 && r.out === 'Halo Dunia\nNama: Budi\nn: 7\n', `runs a ${name} file`, show(r));
+  }
+  rmSync(dir, { recursive: true, force: true });
+}
+
+r = tp(['check', '-'], readFileSync(join(root, 'samples/bad.pseudo'), 'utf8'));
+ok(r.code === 1 && r.err.includes("<stdin>:4:3: error: Duplicate declaration 'x'"), "check - reads the code from stdin", show(r));
+
+r = tp(['run', '-']);
+ok(r.code === 3 && r.err.includes("stdin is the program's input"), 'run - is refused', show(r));
 
 if (fails) { console.error(`\n${fails} failure(s)`); process.exit(1); }
 console.log('\nall CLI checks passed');

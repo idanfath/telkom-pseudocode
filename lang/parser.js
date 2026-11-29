@@ -357,6 +357,7 @@ const BLANK_AFTER = /^\s*(kamus|algoritma|dictionary|algorithm)\b/;
  * @returns {Program}
  */
 function parse(text) {
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1); // a byte order mark, as Notepad saves UTF-8
   const { lines, unclosedComment } = tokenize(text);
   const rawLines = text.split(/\r?\n/);
   /** @type {Diag[]} */

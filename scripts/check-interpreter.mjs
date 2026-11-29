@@ -361,6 +361,35 @@ const specBoth = (name, src, ln, sub) => {
   ok(typed.error && typed.error.line + 1 === 5 && typed.error.msg === "Invalid input 'Budi' for integer 'n'", 'invalid input for an integer', JSON.stringify(typed.error));
 }
 
+// integer is 32-bit: overflow is an error, never a silently wrong number
+{
+  const r1 = runProgram(prog('  a : integer', '  a = 2147483647\n  a = a * a\n  output(a)'));
+  ok(r1.error && r1.error.line + 1 === 6 && r1.error.msg.startsWith('Integer overflow'), 'overflow in *', JSON.stringify(r1));
+  const r2 = runProgram(prog('  a : integer', '  a = 2147483647\n  a = a + 1'));
+  ok(r2.error && r2.error.msg.startsWith('Integer overflow (2147483648)'), 'overflow in + names the exact value', JSON.stringify(r2.error));
+  const r3 = runProgram(prog('  a : integer', '  a = -2147483648\n  output(a, a + 2147483647)'));
+  ok(!r3.error && r3.output[0] === '-2147483648 -1', 'the integer range itself is fine', JSON.stringify(r3));
+  const r4 = runProgram(prog('  a : integer', '  a = -2147483648\n  output(-a)'));
+  ok(r4.error && r4.error.msg.startsWith('Integer overflow'), 'negating the smallest integer overflows', JSON.stringify(r4.error));
+  const r5 = runProgram(prog('  r : real', '  r = 2147483647.0 * 4\n  output(r)'));
+  ok(!r5.error && r5.output[0] === '8589934588', 'real arithmetic is not limited', JSON.stringify(r5));
+  const r6 = runProgram(prog('  a : integer', '  input(a)'), '9999999999');
+  ok(r6.error && r6.error.msg.includes('outside the integer range'), 'input beyond the integer range', JSON.stringify(r6.error));
+}
+// the step limit: a step is one statement or one pass of a loop
+{
+  const loop = prog('  i : integer', '  for i = 1 to 400000 do\n    output(i)\n  endfor');
+  const r = runProgram(loop);
+  ok(!r.error && r.output.length === 400000, 'an honest 400000-pass loop runs under the default limit', JSON.stringify(r.error));
+  const capped = runProgram(loop, '', { maxSteps: 100 });
+  ok(capped.error && capped.error.msg === 'Execution limit exceeded after 100 steps (possible infinite loop)', 'the limit error names the limit', JSON.stringify(capped.error));
+}
+// a UTF-8 byte order mark is not part of the program
+{
+  const r = runProgram('\ufeff' + prog('  n : integer', '  n = 2\n  output(n)'));
+  ok(!r.staticErrors && !r.error && r.output[0] === '2', 'byte order mark is ignored', JSON.stringify(r));
+}
+
 // live output and on-demand input (what the terminal uses)
 {
   const { startRun } = require('./lang/run-worker.js');
@@ -379,6 +408,15 @@ const specBoth = (name, src, ln, sub) => {
     setTimeout(() => run.kill(), 50);
   });
   ok(killed === null, 'interactive: an endless program can be killed');
+  // a line longer than one shared-memory chunk arrives whole, multi-byte characters intact
+  const long = 'é'.repeat(100000) + 'x'.repeat(3) + '€'.repeat(30000);
+  const lines = [long, 'kort'];
+  const got = await new Promise((resolve) => {
+    const run = startRun(prog('  s : string', '  input(s)\n  output(len(s))\n  input(s)\n  output(s)'), {
+      onOutput() {}, onNeedInput: () => { setTimeout(() => run.sendLine(lines.shift()), 5); }, onDone: resolve,
+    });
+  });
+  ok(!got.error && got.output[0] === String(130003) && got.output[1] === 'kort', 'interactive: a long input line is not cut', JSON.stringify(got.error || got.output));
 }
 
 if (fails) { console.error(`\n${fails} failure(s)`); process.exit(1); }

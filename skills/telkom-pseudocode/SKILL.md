@@ -17,6 +17,7 @@ This follows the general Telkom University course standard (Algoritma Pemrograma
 
 ```bash
 npx telkom-pseudocode check file.pseudo     # or, when installed: tpseudo check file.pseudo
+npx telkom-pseudocode check - < code.txt    # '-' checks what is piped in, no file needed
 ```
 
 Fix every `error` it reports and check again; also read the `warning`s and fix the ones that apply. To see what a program prints, run it with any input on stdin:
@@ -41,7 +42,7 @@ Exit codes: `0` ok, `1` checker errors, `2` runtime error. Errors look like `fil
 
 | Type | Notes | Operators |
 |------|-------|-----------|
-| `integer` | Whole numbers. No `^` operator. | `+`, `-`, `*`, `div`, `mod`, comparison |
+| `integer` | Whole numbers, 32-bit: −2147483648..2147483647 (⚠️ Unconfirmed); a bigger result is an overflow error. No `^` operator. | `+`, `-`, `*`, `div`, `mod`, comparison |
 | `real` | Decimals. No `^` operator. | `+`, `-`, `*`, `/`, comparison |
 | `char` | Single char in single quotes `'a'`. Stored as ASCII. | comparison |
 | `boolean` | `true` or `false` | comparison, `and`, `or`, `not` |
