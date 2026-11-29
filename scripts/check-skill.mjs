@@ -15,7 +15,7 @@ const require = createRequire(join(root, 'package.json'));
 const { analyze } = require('./lang/analyzer.js');
 
 const file = 'skills/telkom-pseudocode/SKILL.md';
-const lines = readFileSync(join(root, file), 'utf8').split('\n');
+const lines = readFileSync(join(root, file), 'utf8').split(/\r?\n/);
 
 let fails = 0;
 const ok = (cond, msg, extra = '') => { if (!cond) { fails++; console.error('FAIL:', msg, extra); } else console.log('ok:', msg); };

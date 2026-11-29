@@ -25,8 +25,8 @@ jobs:
           - os: ubuntu-latest
             node: 18 # the oldest Node the package supports (engines.node)
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
       - run: npm run check
@@ -34,8 +34,8 @@ jobs:
   build-bin:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - uses: oven-sh/setup-bun@v2
@@ -62,8 +62,8 @@ jobs:
           - { os: macos-latest, target: darwin-arm64 }
           - { os: macos-15-intel, target: darwin-x64 }
     steps:
-      - uses: actions/checkout@v4 # the samples the CLI checks run
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5 # the samples the CLI checks run
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - uses: actions/download-artifact@v4
