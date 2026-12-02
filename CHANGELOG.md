@@ -1,12 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
+- The checker and runner are a library: `require('telkom-pseudocode')` gives `analyze`, `runProgram`, completion, hover, definition, references, outline and rename (`lang/index.js`). It needs nothing from Node, so it can be bundled into a web page.
+- Running on a worker is split from starting the worker. `lang/run-protocol.js` holds the messages and the shared-memory input and works with any worker; `lang/run-worker.js` starts it on a Node worker thread as before. A web page starts it on a Web Worker. `RunSession` takes a `startRun` option for that.
+- The npm package includes this changelog.
+- README rewritten: overview, diagrams, option and exit-code tables, a library section. "Rules not confirmed with a lecturer" is now "Unconfirmed rules".
 - The agent skill (`skills/telkom-pseudocode/SKILL.md`) lives in this repo. Install it with `npx skills add idanfath/telkom-pseudocode`, as a Claude Code plugin (`/plugin install telkom-pseudocode --marketplace idanfath/telkom-pseudocode`), or upload `telkom-pseudocode-skill.zip` to claude.ai.
 - The skill tells the assistant to check whole programs with `npx telkom-pseudocode check` and fix what it reports, and that the lecturer's version wins where course material differs.
 - `npm run check` checks every example in the skill against the checker (`scripts/check-skill.mjs`).
 - Each standalone executable also comes as a `.tar.xz` (Linux, macOS) or `.zip` (Windows), 3–4× smaller to download; the raw files stay. `npm run build:bin` makes both (`scripts/pack-bin.mjs`).
-- Fixed: `integer` arithmetic past the safe range printed wrong numbers (`2147483647 * 2147483647` gave `4611686014132420600`). `integer` is now 32-bit: a result, input or literal outside `-2147483648..2147483647` is an `Integer overflow` error. ⚠️ The 32-bit range is not confirmed with a lecturer.
+- Fixed: `integer` arithmetic past the safe range printed wrong numbers (`2147483647 * 2147483647` gave `4611686014132420600`). `integer` is now 32-bit: a result, input or literal outside `-2147483648..2147483647` is an `Integer overflow` error. ⚠️ The 32-bit range is unconfirmed.
 - Fixed: a file saved with a UTF-8 byte order mark (as Notepad does) was full of `Unexpected character` errors. The command line also reads UTF-16 files.
 - Fixed: honest loops hit the step limit (`for i = 1 to 400000` with an `output` stopped at 249,999). The default limit is now 10,000,000 steps, about a second of running, and the extension has a `telkomPseudocode.maxSteps` setting. The limit error says how to raise it.
 - Fixed: an input line longer than 64 KB was cut short without a word, and the cut could split a character. Long lines now arrive whole.
@@ -81,7 +85,7 @@ Checker:
 Runner:
 
 - `==` / `!=` / `<` … on whole structs or arrays is a type error (was always `true` for structs). Compare fields/elements.
-- `mod` truncates like `div` (as in C/Go): `-7 div 3 = -2`, `-7 mod 3 = -1`, so `q * d + r = n` holds. Was floored (`2`). Unconfirmed with lecturer.
+- `mod` truncates like `div` (as in C/Go): `-7 div 3 = -2`, `-7 mod 3 = -1`, so `q * d + r = n` holds. Was floored (`2`). Unconfirmed.
 - Malformed `for` / `while` / `case` headers and `return` in the program are clean errors even when the static gate is bypassed.
 
 Editor:

@@ -1,33 +1,82 @@
-# Telkom Pseudocode
+<p align="center">
+  <img src="https://raw.githubusercontent.com/idanfath/telkom-pseudocode/main/images/icon.png" width="96" alt="">
+</p>
 
-Everything for writing and running Telkom University pseudocode (`.pseudo`, `.tpseudo`) in one project:
+<h1 align="center">Telkom Pseudocode</h1>
 
-- a **type checker** that catches syntax, name and type errors and the course's style rules;
-- a **runner** that executes programs, with live output and `input(...)` read as it is needed;
-- a **VS Code extension** with highlighting, snippets, live checking, completion, hover, go to definition, rename and a run button;
-- a **command line**, `tpseudo`, that checks and runs files in any terminal;
-- an **agent skill** that teaches AI assistants the format and has them verify their pseudocode with `tpseudo`.
+<p align="center">
+  Write, check and run Telkom University pseudocode: in VS Code, in a terminal, or through your AI assistant.
+</p>
 
-The editor, the command line and the skill's checks share one checker and one runner (`lang/`), so a program behaves the same everywhere.
+<p align="center">
+  <a href="https://github.com/idanfath/telkom-pseudocode/actions/workflows/ci.yml"><img src="https://github.com/idanfath/telkom-pseudocode/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://www.npmjs.com/package/telkom-pseudocode"><img src="https://img.shields.io/npm/v/telkom-pseudocode?color=cb3837" alt="npm"></a>
+  <a href="https://github.com/idanfath/telkom-pseudocode/releases/latest"><img src="https://img.shields.io/github/v/release/idanfath/telkom-pseudocode" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 
-![Terminal Runner](https://raw.githubusercontent.com/idanfath/telkom-pseudocode/main/images/runner.png)
+```
+program Halo
+kamus
+  nama : string
+algoritma
+  output("Siapa namamu?")
+  input(nama)
+  output("Halo, " + nama)
+endprogram
+```
 
-![Live Checking and Diagnostics](https://raw.githubusercontent.com/idanfath/telkom-pseudocode/main/images/diagnostics.png)
+```console
+$ tpseudo halo.pseudo
+Siapa namamu?
+> Budi Santoso
+Halo, Budi Santoso
+```
+
+## What's inside
+
+| | |
+|---|---|
+| **Checker** | Catches syntax, name and type errors and the course's style rules, as you type. |
+| **Runner** | Runs programs with live output; `input(...)` waits for you to type. Overflow, out-of-bounds, `NIL` and endless loops become clear errors with a line number. |
+| **VS Code extension** | Highlighting, snippets, live checking, completion, hover, go to definition, rename, outline and a ▶ Run button. |
+| **`tpseudo` command line** | Checks and runs files in any terminal. Works on its own, no Node needed. |
+| **Agent skill** | Teaches Claude, Codex, Cursor and others the format, and has them check their answers with `tpseudo`. |
+| **Library** | The same checker and runner as a package, for building your own tools (an online editor is next). |
+
+All of them share one checker and one runner, so a program behaves the same everywhere:
+
+```mermaid
+flowchart LR
+  core["<b>lang/</b><br>lexer → parser → analyzer → interpreter"]
+  core --> ext["VS Code extension"]
+  core --> cli["tpseudo"]
+  core --> lib["npm library"]
+  cli --> skill["Agent skill<br>(checks its answers)"]
+```
+
+![Live checking and diagnostics](https://raw.githubusercontent.com/idanfath/telkom-pseudocode/main/images/diagnostics.png)
+
+![Running a program in the terminal](https://raw.githubusercontent.com/idanfath/telkom-pseudocode/main/images/runner.png)
 
 ## Install
 
-**VS Code extension**: install the `.vsix` from the [releases page](https://github.com/idanfath/telkom-pseudocode/releases) (Extensions view → `...` → *Install from VSIX...*).
-
-**Command line**, pick one:
+**VS Code extension.** Download the `.vsix` from the [latest release](https://github.com/idanfath/telkom-pseudocode/releases/latest), then Extensions view → `...` → *Install from VSIX...*, or:
 
 ```bash
-npm i -g telkom-pseudocode       # needs Node 18+; gives you tpseudo
+code --install-extension telkom-pseudocode-<version>.vsix
+```
+
+**Command line.** With Node 18+:
+
+```bash
+npm i -g telkom-pseudocode          # installs tpseudo
 npx telkom-pseudocode main.pseudo   # or run once without installing
 ```
 
-or download a standalone `tpseudo` for Linux, Windows or macOS from the [releases page](https://github.com/idanfath/telkom-pseudocode/releases). It needs nothing else installed. It bundles its own JavaScript runtime, so each file is 60–95 MB; the `.tar.xz` (Linux, macOS) and `.zip` (Windows) archives of the same file are 15–37 MB.
+Without Node, download a standalone `tpseudo` for Windows, Linux or macOS from the [latest release](https://github.com/idanfath/telkom-pseudocode/releases/latest). It bundles its own runtime, so it is large (60–95 MB, or 15–37 MB as `.zip` / `.tar.xz`).
 
-**Agent skill**, for AI assistants (see [Agent skill](#agent-skill)):
+**Agent skill.**
 
 ```bash
 npx skills add idanfath/telkom-pseudocode                                  # Claude Code, Codex, Cursor and other agents
@@ -38,43 +87,45 @@ On claude.ai, upload [`telkom-pseudocode-skill.zip`](https://github.com/idanfath
 
 ## Editor features
 
-- **Highlighting**: comments `{ }`, strings, chars, numbers, keywords, types, `NIL`, operators (`div/mod/and/or/not`, `==`, `->`, `&`, `*`, `..`), calls, type names, `->field`.
-- **Editor support**: `{ }` comment toggle, bracket matching, indentation and folding for every block, snippets (`program`, `function`, `procedure`, `if`, `case`, `for`, `while`, `repeat`, `array`, `struct`, `sll`, `output`).
-- **Live checking** (also `Telkom Pseudocode: Check File`), as you type:
-  - syntax of every statement and declaration, unclosed blocks, misplaced `else` / `endif`;
-  - undeclared names, unknown types, duplicate declarations, reserved words used as names;
-  - **types**: wrong-type assignments, arguments and return values, non-boolean conditions, `integer / integer`, comparing structs or arrays, `.` on a pointer and `->` on a struct, wrong argument counts, assigning to a constant;
-  - structure rules from the course: no blank lines between `program` / `kamus` / `algoritma` / `endprogram`, a blank line between units, procedure `I.S.` / `F.S.`, parameter modes, `<-`, `output("x" + number)`, `array[0..MAX]`, `for ... to n`;
-  - variables that may be read before they are assigned, and declarations that are never used;
-  - functions that can reach `endfunction` without a `return`, duplicate `case` labels, and integer constants outside the 32-bit range.
-- **Run** (`Telkom Pseudocode: Run File`, the play button, or `Ctrl+F5`): the program runs in a terminal. Output appears as it is printed and `input(...)` waits for you to type a line. `Ctrl+C` stops a running program. Checker errors block the run; runtime errors print as `Runtime error at line N: message`.
-- **Completion**: declared variables with their types, functions and procedures with their parameters, struct fields after `.` and `->` (through any chain: `p->next->`, `d[i].`, `((L.first)->next)->`), types inside `kamus`.
-- **Rename** (`F2`): variables, constants, parameters, loop variables, type names, functions and procedures, with scope and shadowing respected.
-- **Hover** shows a name's declaration as written: a variable's type, a constant's value, a struct's fields, a function's or procedure's header.
-- **Go to Definition** (`F12`) and **Find All References** (`Shift+F12`) for the same names rename knows, scope and shadowing respected.
-- **Outline** (and breadcrumbs, `Ctrl+Shift+O`): the program, each function and procedure, and what each `kamus` declares.
-- **Settings**: `telkomPseudocode.maxSteps`, how many steps Run File allows before it reports a possible infinite loop (`0` = no limit).
+<details open>
+<summary><b>Live checking</b>, as you type (also <i>Telkom Pseudocode: Check File</i>)</summary>
 
-## How programs run
+- Syntax of every statement and declaration, unclosed blocks, misplaced `else` / `endif`.
+- Undeclared names, unknown types, duplicate declarations, reserved words used as names.
+- **Types**: wrong-type assignments, arguments and return values, non-boolean conditions, `integer / integer`, comparing structs or arrays, `.` on a pointer and `->` on a struct, wrong argument counts, assigning to a constant.
+- Course structure rules: no blank lines between `program` / `kamus` / `algoritma` / `endprogram`, a blank line between units, procedure `I.S.` / `F.S.`, parameter modes, `<-`, `output("x" + number)`, `array[0..MAX]`, `for ... to n`.
+- Variables that may be read before they are assigned, and declarations that are never used.
+- Functions that can reach `endfunction` without a `return`, duplicate `case` labels, integer constants outside the 32-bit range.
 
-- **Input** is separated by spaces and may be typed on one line or several: `input(a, b)` accepts `3 4` or `3`, Enter, `4`. A `string` that is the last variable of an `input(...)` takes the rest of its line, so `input(nama)` reads `Budi Santoso` whole.
-- Every variable, pointers included, must be assigned before it is read (`p = NIL` to start a pointer empty).
-- `integer` is 32-bit, `-2147483648..2147483647` (⚠️ not confirmed with a lecturer). A result outside that range stops the program with `Integer overflow` instead of printing a wrong number; use `real` for bigger values.
-- Coercions: `integer → real`, and `char → string` on assignment to a string variable. Nothing else converts.
-- Assigning a struct copies it. Arrays cannot be assigned as a whole; they can be passed as parameters (copied for `in`, shared for `in/out`).
-- Array bounds are constant expressions over declared constants: `array[0..MAX-1]`.
-- Subprograms see the program's `kamus` variables and constants; their own `kamus` shadows them.
-- A subrange `integer[0..100]` is enforced on assignment and input.
-- `&x` prints as a hex address, stable within a run.
-- A `for` loop that never runs still leaves its variable at the start value.
-- Memory that is allocated and never deallocated prints a warning at the end.
-- Limits: 1000 nested calls, 10,000,000 steps (catches endless loops). A step is one statement or one pass of a loop. Change the step limit with the `telkomPseudocode.maxSteps` setting or `tpseudo --max-steps`.
-- `function` / `procedure` headers inside `kamus` (prototype style from some course material) are accepted and ignored; declare the subprogram itself outside the program block.
-- Keywords are lowercase. `PROGRAM` or `Integer` is reported with the spelling to use.
+</details>
+
+<details open>
+<summary><b>Run</b> (▶ button, <code>Ctrl+F5</code>, or <i>Telkom Pseudocode: Run File</i>)</summary>
+
+The program runs in a terminal. Output appears as it is printed and `input(...)` waits for you to type a line. `Ctrl+C` stops it. Checker errors block the run; runtime errors print as `Runtime error at line N: message`.
+
+</details>
+
+<details>
+<summary><b>Code intelligence</b></summary>
+
+- **Completion**: declared variables with their types, functions and procedures with their parameters, struct fields after `.` and `->` through any chain (`p->next->`, `d[i].`, `((L.first)->next)->`), types inside `kamus`.
+- **Hover** shows a name's declaration as written: a variable's type, a constant's value, a struct's fields, a subprogram's header.
+- **Go to Definition** (`F12`), **Find All References** (`Shift+F12`) and **Rename** (`F2`) for variables, constants, parameters, loop variables, types, functions and procedures, with scope and shadowing respected.
+- **Outline** and breadcrumbs (`Ctrl+Shift+O`): the program, each function and procedure, and what each `kamus` declares.
+
+</details>
+
+<details>
+<summary><b>Editing</b></summary>
+
+Highlighting for comments `{ }`, strings, chars, numbers, keywords, types, `NIL` and operators; `{ }` comment toggle, bracket matching, indentation and folding for every block; snippets for `program`, `function`, `procedure`, `if`, `case`, `for`, `while`, `repeat`, `array`, `struct`, `sll`, `output`.
+
+</details>
+
+**Setting**: `telkomPseudocode.maxSteps`, how many steps a run may take before it is reported as a possible infinite loop (`0` = no limit).
 
 ## Command line
-
-`tpseudo` checks and runs files outside VS Code (see [Install](#install)).
 
 ```bash
 tpseudo main.pseudo                 # check, then run; input() reads what you type
@@ -83,38 +134,90 @@ tpseudo check a.pseudo b.pseudo     # errors and warnings, no run
 tpseudo check - < code.txt          # check code piped in on stdin
 ```
 
-Files may be UTF-8 (with or without a byte order mark) or UTF-16, as Windows Notepad saves them.
+| Option | |
+|---|---|
+| `--max-steps <n>` | stop after `n` steps (default 10,000,000; `0` = no limit) |
+| `--no-check` | run even when the checker finds errors |
+| `--no-color` | plain output (also when `NO_COLOR` is set) |
 
-Options: `--max-steps <n>` (0 = no limit), `--no-check` to run despite checker errors, `--no-color`. Errors are printed as `file:line:col: error: message` on stderr, program output on stdout.
+Errors go to stderr as `file:line:col: error: message`, program output to stdout. Files may be UTF-8 (with or without a byte order mark) or UTF-16, as Windows Notepad saves them.
 
-Exit codes: `0` ok, `1` checker errors, `2` runtime error, `3` bad arguments or unreadable file, `130` stopped with `Ctrl+C`.
+| Exit code | Meaning |
+|---|---|
+| `0` | ok |
+| `1` | checker errors |
+| `2` | runtime error |
+| `3` | bad arguments or unreadable file |
+| `130` | stopped with `Ctrl+C` |
 
-## Agent skill
+## How programs run
 
-[`skills/telkom-pseudocode/SKILL.md`](skills/telkom-pseudocode/SKILL.md) teaches an AI assistant the format: types, `kamus` declarations, control flow, functions and procedures, pointers, linked lists, and the common mistakes. It loads when you mention pseudocode, `kamus`, `algoritma` and similar, or ask to convert code to or from pseudocode.
+- **Input** is separated by spaces, on one line or several: `input(a, b)` accepts `3 4` or `3`, Enter, `4`. A `string` that is the last variable of an `input(...)` takes the rest of its line, so `input(nama)` reads `Budi Santoso` whole.
+- Every variable, pointers included, must be assigned before it is read (`p = NIL` to start a pointer empty).
+- `integer` is 32-bit, `-2147483648..2147483647` (unconfirmed). A result outside that range is an `Integer overflow` error, not a wrong number; use `real` for bigger values.
+- Coercions: `integer → real`, and `char → string` on assignment to a string variable. Nothing else converts.
+- Assigning a struct copies it. Arrays cannot be assigned whole; as parameters they are copied for `in` and shared for `in/out`.
+- Array bounds are constant expressions over declared constants: `array[0..MAX-1]`.
+- Subprograms see the program's `kamus`; their own `kamus` shadows it.
+- A subrange `integer[0..100]` is enforced on assignment and input.
+- `&x` prints as a hex address, stable within a run.
+- A `for` loop that never runs still leaves its variable at the start value.
+- Memory allocated and never deallocated prints a warning at the end.
+- Limits: 1000 nested calls and 10,000,000 steps (one statement or one pass of a loop). Change the step limit with the `telkomPseudocode.maxSteps` setting or `tpseudo --max-steps`.
+- `function` / `procedure` headers inside `kamus` (prototype style from some course material) are accepted and ignored; declare the subprogram itself outside the program block.
+- Keywords are lowercase. `PROGRAM` or `Integer` is reported with the spelling to use.
 
-After writing a whole program, function or procedure, the assistant runs `npx telkom-pseudocode check` (or `tpseudo check`) on it and fixes what the checker reports, so its answers pass the same checks as the editor. Without Node or network access it falls back to the written rules.
+## Unconfirmed rules
 
-Every example in the skill is checked by `npm run check`, so the skill and the checker cannot drift apart unnoticed.
+These follow the course material as far as it goes. Course modules differ; your lecturer's version wins.
 
-## Rules not confirmed with a lecturer
-
-These follow the course material as far as it goes; check with your lecturer.
-
+- `integer` is 32-bit.
 - `s[i]` reads a `char`, which becomes a 1-character `string` when assigned to a string variable. `s[i] = "a"` writes; `s[i] = 'a'` is a type error. `"abc" + s[i]` is a type error (string `+` needs two strings).
 - `integer / integer` is not allowed (use `div`); `real div real` is.
 - `div` and `mod` both truncate toward zero: `-7 div 3 = -2`, `-7 mod 3 = -1`.
 - `repeat` runs at least once and stops when its condition is true.
 
-## Development
+## Agent skill
 
-No dependencies and no build step.
+[`skills/telkom-pseudocode/SKILL.md`](skills/telkom-pseudocode/SKILL.md) teaches an AI assistant the format: types, `kamus` declarations, control flow, functions and procedures, pointers, linked lists, and the common mistakes. It loads when you mention pseudocode, `kamus`, `algoritma` and similar, or ask to convert code to or from pseudocode.
+
+After writing a program, function or procedure, the assistant runs `npx telkom-pseudocode check` (or `tpseudo check`) on it and fixes what the checker reports. Without Node or network access it falls back to the written rules. Every example in the skill is checked by `npm run check`, so the skill and the checker cannot drift apart unnoticed.
+
+## Use as a library
 
 ```bash
-npm run check
+npm i telkom-pseudocode
 ```
 
-runs every check: grammar, checker, runner, completion, rename, navigation, extension wiring, the command line, the skill's examples, and a robustness pass that feeds thousands of half-typed programs to all of them.
+```js
+const { analyze, runProgram } = require('telkom-pseudocode');
+
+analyze(source);                    // [{ line, col, endCol, sev, msg }]  0-based; sev 0 = error
+runProgram(source, '3 4');          // { output: [...], error, staticErrors, leaks }  input given up front
+```
+
+The main entry needs nothing from Node, so a bundler can put it in a web page. It also has completion (`getCompletions`), hover, definition, references, outline and rename, as the extension uses them.
+
+**Interactive runs** happen on a worker, so an endless program can be stopped and `input()` can wait for a line. The messages live in [`lang/run-protocol.js`](lang/run-protocol.js); only starting the worker differs by platform:
+
+```mermaid
+sequenceDiagram
+  participant Main as Main thread<br>startRunWith()
+  participant W as Worker<br>serveRun()
+  Main->>W: start { text, opts, shared }
+  W-->>Main: out "Siapa namamu?"
+  W-->>Main: need-input
+  Note over W: blocked in Atomics.wait
+  Main->>W: line via SharedArrayBuffer + Atomics.notify
+  W-->>Main: done { result }
+```
+
+- **Node**: `require('telkom-pseudocode/lang/run-worker')` gives `startRun(text, handlers, opts)` on `worker_threads`.
+- **Browser**: start a Web Worker that calls `serveRun(event.data, postMessage)`, and pass a `spawn(data, events)` function for it to `startRunWith`. Interactive input uses `SharedArrayBuffer`, so the page must be cross-origin isolated (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`). Without that, `runOnceWith` still runs with all input given up front.
+
+## Development
+
+No dependencies and no build step. `npm run check` runs every check: grammar, checker, runner, completion, rename, navigation, extension wiring, the command line, the skill's examples, and a robustness pass that feeds thousands of half-typed programs to all of them.
 
 The language lives in `lang/` and does not import VS Code:
 
@@ -125,33 +228,30 @@ The language lives in `lang/` and does not import VS Code:
 | `types.js` | what a type is and which types fit together |
 | `analyzer.js` | tree → model: scopes, types, every diagnostic, every reference |
 | `interpreter.js` | runs the analyzed tree |
-| `run-worker.js`, `run-session.js` | run on a worker thread; terminal input and output |
+| `run-protocol.js` | running on a worker, independent of platform |
+| `run-worker.js` | the same on a Node worker thread |
+| `run-session.js` | a run in a terminal: echo, line editing, `Ctrl+C` |
 | `completion.js`, `rename.js`, `navigate.js` | lookups into the model: completion, rename, definition, references, hover, outline |
+| `index.js` | the library's public entry |
 
-`bin/tpseudo.js` is the command line; it uses `lang/` directly. `skills/telkom-pseudocode/` is the agent skill and `.claude-plugin/` lists it as a Claude Code plugin.
+`bin/tpseudo.js` is the command line. `extension.js` only connects `lang/` to VS Code: press `F5` in VS Code to open an Extension Development Host and try a file from `samples/`. `npm link` puts your working copy's `tpseudo` on your PATH.
 
-Code blocks in `SKILL.md` are tagged for `scripts/check-skill.mjs`: ` ```pseudo ` must pass the checker, ` ```pseudo wrong ` must fail it, ` ```pseudo fragment ` is not checked, and ` ```pseudo kamus name=x ` / `uses=x` share declarations between blocks.
+`skills/telkom-pseudocode/` is the agent skill and `.claude-plugin/` lists it as a Claude Code plugin. Its code blocks are tagged for `scripts/check-skill.mjs`: ` ```pseudo ` must pass the checker, ` ```pseudo wrong ` must fail it, ` ```pseudo fragment ` is not checked, and ` ```pseudo kamus name=x ` / `uses=x` share declarations between blocks.
 
-`extension.js` only connects these to VS Code. To try a change, press `F5` in VS Code to open an Extension Development Host and open a file from `samples/`.
+CI runs `npm run check` on Linux, Windows and macOS, then builds the standalone executables once and runs the command-line checks with each one on a clean machine of its own OS.
 
-From a clone, `npm link` puts your working copy's `tpseudo` on your PATH.
-
-CI (`.github/workflows/ci.yml`) runs `npm run check` on Linux, Windows and macOS, then builds the standalone executables once and runs the command-line checks with each one on a clean machine of its own OS.
-
-## Release
-
-No compile step: everything is plain JavaScript with no dependencies. A release is four kinds of file:
+### Release
 
 ```bash
 npx @vscode/vsce package     # telkom-pseudocode-<version>.vsix: the editor extension
-npm stage publish            # the command line on npm (bin/ and lang/ only, see .npmignore);
+npm stage publish            # the command line and library on npm (see .npmignore);
                              # then approve it with 2FA: npm stage approve <id>, or npmjs.com → Staged Packages
 npm run build:bin            # dist/tpseudo-<platform> standalone executables (needs Bun), plus .tar.xz / .zip of each
 npm run build:skill          # dist/telkom-pseudocode-skill.zip: the skill for claude.ai
 ```
 
-`npm run build:bin linux-x64` builds one platform only. To check a built executable:
+`npm run build:bin linux-x64` builds one platform only. To check a built executable: `TPSEUDO_BIN=dist/tpseudo-linux-x64 node scripts/check-cli.mjs`.
 
-```bash
-TPSEUDO_BIN=dist/tpseudo-linux-x64 node scripts/check-cli.mjs
-```
+## License
+
+[MIT](LICENSE)

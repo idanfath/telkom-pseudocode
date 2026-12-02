@@ -2,7 +2,7 @@
   "name": "telkom-pseudocode",
   "displayName": "Telkom Pseudocode",
   "description": "Type checker, runner, VS Code extension and command line (tpseudo) for Telkom University pseudocode",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "publisher": "telkom-pseudocode",
   "repository": {
     "type": "git",
@@ -22,6 +22,12 @@
     "Programming Languages"
   ],
   "main": "./extension.js",
+  "exports": {
+    ".": "./lang/index.js",
+    "./lang/*": "./lang/*.js",
+    "./lang/*.js": "./lang/*.js",
+    "./package.json": "./package.json"
+  },
   "bin": {
     "tpseudo": "bin/tpseudo.js"
   },

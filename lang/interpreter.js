@@ -303,7 +303,7 @@ function execute(model, inputText, opts, output) {
       case 'div':
         if (!numeric) throw mismatch();
         if (b.v === 0) throw new RTError(line, 'Division by zero');
-        return real ? V.real(a.v / b.v) : int(line, Math.trunc(a.v / b.v)); // real div real: unconfirmed with lecturer
+        return real ? V.real(a.v / b.v) : int(line, Math.trunc(a.v / b.v)); // real div real: unconfirmed
       case 'mod':
         if (!numeric) throw mismatch();
         if (b.v === 0) throw new RTError(line, 'Modulo by zero');
@@ -514,7 +514,7 @@ function execute(model, inputText, opts, output) {
     }
     const type = r.cell.type;
     if (type.k === 'array' || v.tag === 'arr') throw new RTError(line, 'Cannot assign array — copy element by element');
-    if (v.tag === 'char' && type.k === 'string') v = V.str(v.v); // unconfirmed with lecturer
+    if (v.tag === 'char' && type.k === 'string') v = V.str(v.v); // unconfirmed
     write(r, clone(checkFits(type, v, 'assignment to', name, line)));
   }
   function format(v) {

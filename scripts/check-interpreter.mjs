@@ -419,5 +419,35 @@ const specBoth = (name, src, ln, sub) => {
   ok(!got.error && got.output[0] === String(130003) && got.output[1] === 'kort', 'interactive: a long input line is not cut', JSON.stringify(got.error || got.output));
 }
 
+// the protocol with a worker started the way a web page starts one: no workerData, the run
+// arrives as the first message (run-protocol.js knows nothing of worker_threads)
+{
+  const { Worker } = require('worker_threads');
+  const { startRunWith, runOnceWith } = require('./lang/run-protocol.js');
+  const protocolFile = JSON.stringify(require.resolve('./lang/run-protocol.js'));
+  const spawnByMessage = (data, events) => {
+    const w = new Worker(`const { parentPort } = require('worker_threads');
+      parentPort.once('message', (d) => require(${protocolFile}).serveRun(d, (m) => parentPort.postMessage(m)));`, { eval: true });
+    w.on('message', events.message);
+    w.once('error', (e) => events.failure('Interpreter crash: ' + e.message));
+    w.postMessage(data);
+    return { terminate: () => { w.terminate(); } };
+  };
+  const answers = ['Siti'];
+  const events = [];
+  const r = await new Promise((resolve) => {
+    const run = startRunWith(spawnByMessage, prog('  s : string', '  output("Nama?")\n  input(s)\n  output("Halo", s)'), {
+      onOutput: (l) => events.push('out ' + l),
+      onNeedInput: () => { events.push('need'); setTimeout(() => run.sendLine(answers.shift()), 5); },
+      onDone: resolve,
+    });
+  });
+  ok(!r.error && JSON.stringify(events) === JSON.stringify(['out Nama?', 'need', 'out Halo Siti']), 'protocol: interactive run on a message-started worker', JSON.stringify(events));
+  const once = await runOnceWith(spawnByMessage, prog('  n : integer', '  input(n)\n  output(n * 2)'), '21');
+  ok(!once.error && once.output[0] === '42', 'protocol: run with input up front on a message-started worker', JSON.stringify(once));
+  const inline = await runOnceWith(() => { throw new Error('no workers'); }, prog('  n : integer', '  n = 5\n  output(n)'));
+  ok(!inline.error && inline.output[0] === '5', 'protocol: runs inline when no worker can start', JSON.stringify(inline));
+}
+
 if (fails) { console.error(`\n${fails} failure(s)`); process.exit(1); }
 console.log('\nAll interpreter checks passed.');

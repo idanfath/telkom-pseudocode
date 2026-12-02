@@ -3,7 +3,6 @@
 // function for terminal output and gets keystrokes through handleInput(data).
 'use strict';
 const { analyze } = require('./analyzer');
-const { startRun } = require('./run-worker');
 
 const RED = '\x1b[31m', DIM = '\x1b[2m', RESET = '\x1b[0m';
 const crlf = (s) => s.replace(/\r?\n/g, '\r\n');
@@ -12,8 +11,10 @@ class RunSession {
   /**
    * @param {string} text program source
    * @param {(data: string) => void} write raw terminal output
-   * @param {{onEnd?: (result: any) => void, opts?: object, limitHint?: string}} [options]
-   *   limitHint is added to the step-limit error, to say where the limit is set
+   * @param {{onEnd?: (result: any) => void, opts?: object, limitHint?: string, startRun?: Function}} [options]
+   *   limitHint is added to the step-limit error, to say where the limit is set;
+   *   startRun starts the program (default: lang/run-worker.js, a Node worker thread; a web
+   *   page passes run-protocol.js's startRunWith bound to its own Web Worker)
    */
   constructor(text, write, options = {}) {
     this.text = text;
@@ -21,6 +22,7 @@ class RunSession {
     this.onEnd = options.onEnd || (() => {});
     this.opts = options.opts || {};
     this.limitHint = options.limitHint || '';
+    this.startRun = options.startRun || null;
     this.running = false;
     this.waiting = false; // the program is blocked in input()
     this.line = ''; // what the user is typing
@@ -38,6 +40,7 @@ class RunSession {
       return;
     }
     this.running = true;
+    const startRun = this.startRun || require('./run-worker').startRun;
     this.run = startRun(this.text, {
       onOutput: (line) => this.write(crlf(line) + '\r\n'),
       onNeedInput: () => {

@@ -51,7 +51,7 @@ Exit codes: `0` ok, `1` checker errors, `2` runtime error. Errors look like `fil
 - Comparison operators: `==`, `!=`, `<`, `>`, `<=`, `>=`
 - Logical: `and`, `or`, `not`
 - String `+` only works between **string and string**. To mix types in output, use separate parameters: `output("Hasil:", 10)` → prints `Hasil: 10`
-- String indexing: `s[i]` indexed from 0. ⚠️ Unconfirmed (not yet verified with lecturer): reading `s[i]` yields `char` by default, but coerces to `string` when assigned to a `string`-typed variable. Writing `s[i] = "a"` (string literal) is accepted; `s[i] = 'a'` (char literal) errors on type mismatch.
+- String indexing: `s[i]` indexed from 0. ⚠️ Unconfirmed: reading `s[i]` yields `char` by default, but coerces to `string` when assigned to a `string`-typed variable. Writing `s[i] = "a"` (string literal) is accepted; `s[i] = 'a'` (char literal) errors on type mismatch.
 - Division: `integer / integer` is not allowed (use `div`, same meaning). ⚠️ Unconfirmed: `real div real` is allowed, e.g. `1.5 div 1`.
 - Subrange type (Slide 00 Struktur Data p.6): `integer[0..23]` constrains values 0 to 23.
 

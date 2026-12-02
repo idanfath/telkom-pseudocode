@@ -475,7 +475,7 @@ function analyzeProgram(text) {
         if (tg.bad || isUnknown(tt) || isUnknown(vt)) break;
         if (tg.strElem) { if (vt.k !== 'string') error(s.value.span, 'Type mismatch in string element assignment (expected single character string)'); break; }
         if (tt.k === 'array' || vt.k === 'array') { error({ ...s.target.span, endCol: s.value.span.endCol }, 'Cannot assign array — copy element by element'); break; }
-        if (T.assignable(tt, vt) || (tt.k === 'string' && vt.k === 'char')) break; // char -> string: unconfirmed with lecturer
+        if (T.assignable(tt, vt) || (tt.k === 'string' && vt.k === 'char')) break; // char -> string: unconfirmed
         let hint = '';
         if (tt.k === 'pointer' && T.sameType(tt.target, vt)) hint = ` — use '&' for an address, or '*${name} = ...' to store through the pointer`;
         else if (vt.k === 'pointer' && T.sameType(vt.target, tt)) hint = " — use '*' to read the value a pointer points to";
