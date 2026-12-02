@@ -5,10 +5,11 @@
 <h1 align="center">Telkom Pseudocode</h1>
 
 <p align="center">
-  Write, check and run Telkom University pseudocode: in VS Code, in a terminal, or through your AI assistant.
+  Write, check and run Telkom University pseudocode: <a href="https://pseudo.zidanbox.com">in your browser</a>, in VS Code, in a terminal, or through your AI assistant.
 </p>
 
 <p align="center">
+  <a href="https://pseudo.zidanbox.com"><img src="https://img.shields.io/badge/try%20online-pseudo.zidanbox.com-c8102e" alt="Try online at pseudo.zidanbox.com"></a>
   <a href="https://github.com/idanfath/telkom-pseudocode/actions/workflows/ci.yml"><img src="https://github.com/idanfath/telkom-pseudocode/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://www.npmjs.com/package/telkom-pseudocode"><img src="https://img.shields.io/npm/v/telkom-pseudocode?color=cb3837" alt="npm"></a>
   <a href="https://github.com/idanfath/telkom-pseudocode/releases/latest"><img src="https://img.shields.io/github/v/release/idanfath/telkom-pseudocode" alt="Latest release"></a>
@@ -33,22 +34,30 @@ Siapa namamu?
 Halo, Budi Santoso
 ```
 
+## Try it online
+
+Open **[pseudo.zidanbox.com](https://pseudo.zidanbox.com)** to write, check and run Telkom pseudocode right in your browser — nothing to install, no account, runs locally on the page ([web repo](https://github.com/idanfath/telkom-pseudocode-web)).
+
+[![Telkom Pseudocode web editor](https://raw.githubusercontent.com/idanfath/telkom-pseudocode/main/images/web.png)](https://pseudo.zidanbox.com)
+
 ## What's inside
 
 | | |
 |---|---|
+| **Web editor** | [pseudo.zidanbox.com](https://pseudo.zidanbox.com) — browser editor with live diagnostics, interactive terminal, sample gallery and shareable links ([source](https://github.com/idanfath/telkom-pseudocode-web)). |
 | **Checker** | Catches syntax, name and type errors and the course's style rules, as you type. |
 | **Runner** | Runs programs with live output; `input(...)` waits for you to type. Overflow, out-of-bounds, `NIL` and endless loops become clear errors with a line number. |
 | **VS Code extension** | Highlighting, snippets, live checking, completion, hover, go to definition, rename, outline and a ▶ Run button. |
 | **`tpseudo` command line** | Checks and runs files in any terminal. Works on its own, no Node needed. |
 | **Agent skill** | Teaches Claude, Codex, Cursor and others the format, and has them check their answers with `tpseudo`. |
-| **Library** | The same checker and runner as a package, for building your own tools (an online editor is next). |
+| **Library** | The same checker and runner as a package, for building your own tools (powers the web editor). |
 
 All of them share one checker and one runner, so a program behaves the same everywhere:
 
 ```mermaid
 flowchart LR
   core["<b>lang/</b><br>lexer → parser → analyzer → interpreter"]
+  core --> web["Web editor<br>(pseudo.zidanbox.com)"]
   core --> ext["VS Code extension"]
   core --> cli["tpseudo"]
   core --> lib["npm library"]
