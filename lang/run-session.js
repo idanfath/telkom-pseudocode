@@ -11,15 +11,18 @@ class RunSession {
   /**
    * @param {string} text program source
    * @param {(data: string) => void} write raw terminal output
-   * @param {{onEnd?: (result: any) => void, opts?: object, limitHint?: string, startRun?: Function}} [options]
+   * @param {{onEnd?: (result: any) => void, onPause?: (pause: object) => void, opts?: object, limitHint?: string,
+   *   startRun?: Function}} [options]
    *   limitHint is added to the step-limit error, to say where the limit is set;
    *   startRun starts the program (default: lang/run-worker.js, a Node worker thread; a web
-   *   page passes run-protocol.js's startRunWith bound to its own Web Worker)
+   *   page passes run-protocol.js's startRunWith bound to its own Web Worker); with
+   *   opts.debug the run is debugged and onPause hears where it stopped (see run-protocol.js)
    */
   constructor(text, write, options = {}) {
     this.text = text;
     this.write = write;
     this.onEnd = options.onEnd || (() => {});
+    this.onPause = options.onPause || (() => {});
     this.opts = options.opts || {};
     this.limitHint = options.limitHint || '';
     this.startRun = options.startRun || null;
@@ -49,6 +52,7 @@ class RunSession {
         else if (!this.line) this.write(`${DIM}> ${RESET}`);
       },
       onDone: (result) => this.finish(result),
+      onPause: (pause) => this.onPause(pause),
     }, this.opts);
   }
 
@@ -95,6 +99,16 @@ class RunSession {
         this.write(ch);
       }
     }
+  }
+
+  /** Debugging: go on from a pause ('step', 'over', 'out' or 'continue'). */
+  resume(mode) {
+    if (this.run && this.running && this.run.resume) this.run.resume(mode);
+  }
+
+  /** Debugging: the lines (0-based) to stop at. */
+  setBreakpoints(lines) {
+    if (this.run && this.running && this.run.setBreakpoints) this.run.setBreakpoints(lines);
   }
 
   /** Stop the program, if it is still running. */

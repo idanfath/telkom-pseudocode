@@ -4,6 +4,9 @@
 //   opts.ignoreStatic  run even when the checker found errors (tests)
 //   opts.onOutput      called with each output line as it is printed
 //   opts.readLine      called when input() needs another line; returns a string, or null at end of input
+//   opts.onStep        debugger hook, called before each step with {line, depth, snapshot}: the 0-based
+//                      line about to run, how many calls deep (0 = the program), and snapshot(), which
+//                      returns every call's variables (see snapshot below). It may block to pause the run.
 // Never throws: a runtime error comes back as {line, msg} with the output printed so far.
 'use strict';
 const { analyzeProgram } = require('./analyzer');
@@ -89,7 +92,21 @@ function execute(model, inputText, opts, output) {
   /** @type {Map<string, Ref>} */
   let globals = new Map();
 
-  const tick = (line) => { if (++steps > stepCap) throw new RTError(line, `Execution limit exceeded after ${stepCap} steps (possible infinite loop)`); };
+  /** @type {{name: string, kind: string, frame: Map<string, Ref>, line: number}[]} the program, then each call */
+  const calls = [];
+  const onStep = typeof opts.onStep === 'function' ? opts.onStep : null;
+  let lastStepLine = -1, lastStepDepth = -1;
+  const tick = (line) => {
+    if (++steps > stepCap) throw new RTError(line, `Execution limit exceeded after ${stepCap} steps (possible infinite loop)`);
+    if (!onStep) return;
+    const depth = calls.length - 1;
+    calls[depth].line = line;
+    // a for loop ticks its header twice before the first pass: one stop is enough
+    if (line === lastStepLine && depth === lastStepDepth) return;
+    lastStepLine = line;
+    lastStepDepth = depth;
+    onStep({ line, depth, snapshot });
+  };
   const emit = (line) => { output.push(line); if (opts.onOutput) opts.onOutput(line); };
 
   // ---------- storage ----------
@@ -362,7 +379,15 @@ function execute(model, inputText, opts, output) {
         if (p.mode === 'out') { r.cell.val = defaultVal(r.cell.type, line); r.cell.assigned = false; }
         frame.set(p.name, { cell: r.cell, parents: r.parents });
       }
-      const sig = execBlock(u.body, frame, u);
+      calls.push({ name, kind: u.kind, frame, line });
+      lastStepLine = -1;
+      let sig;
+      try {
+        sig = execBlock(u.body, frame, u);
+      } finally {
+        calls.pop();
+        lastStepLine = -1;
+      }
       if (u.kind !== 'function') return null;
       if (!sig || sig.value === null) throw new RTError(line, `Function '${name}' finished without return`);
       return sig.value;
@@ -584,10 +609,59 @@ function execute(model, inputText, opts, output) {
     throw new RTError(line, `Cannot input into '${name}' (${T.describe(type)}) — read it one field or element at a time`);
   }
 
+  // ---------- what the debugger shows ----------
+  // Plain data (it crosses to the page in a message):
+  //   [{name, kind, line, vars: [View]}]  the program first, then each call, innermost last
+  //   View: {name, type, value, const?, items?: [View], more?: number}
+  // value is the text to show: 5, 2.5, "abc", 'a', true, NIL, or null when not yet assigned.
+  // Arrays, records and pointers have items (an array shows its first 100, more counts the rest).
+  // Showing a pointer never gives it an address, so a later output(&x) prints what it would have.
+  function snapshot() {
+    return calls.map(c => ({ name: c.name, kind: c.kind, line: c.line, vars: [...c.frame].map(([n, r]) => view(n, r.cell, 0)) }));
+  }
+  function view(name, cell, depth) {
+    const out = { name, type: T.describe(cell.type), value: null };
+    if (cell.isConst) out.const = true;
+    const v = cell.val;
+    if (!v) return out;
+    if (v.tag === 'arr') {
+      out.value = `[${v.cells.length}]`;
+      if (depth < 4) {
+        const lo = cell.type.lo ?? 0;
+        out.items = v.cells.slice(0, 100).map((c, i) => view(`[${lo + i}]`, c, depth + 1));
+        if (v.cells.length > 100) out.more = v.cells.length - 100;
+      }
+      return out;
+    }
+    if (v.tag === 'struct') {
+      out.value = '<…>';
+      if (depth < 4) out.items = [...v.fields].map(([k, c]) => view(k, c, depth + 1));
+      return out;
+    }
+    if (v.tag === 'ptr') {
+      if (!v.cell) { out.value = 'NIL'; return out; }
+      out.value = v.cell.heap && v.cell.heap.freed ? '→ (freed)' : '→';
+      if (depth < 4 && !(v.cell.heap && v.cell.heap.freed)) out.items = [view('*', v.cell, depth + 1)];
+      return out;
+    }
+    out.value = scalarText(v);
+    return out;
+  }
+  function scalarText(v) {
+    switch (v.tag) {
+      case 'str': return JSON.stringify(v.v);
+      case 'char': return `'${v.v}'`;
+      case 'bool': return v.v ? 'true' : 'false';
+      case 'nil': return 'NIL';
+      default: return String(v.v);
+    }
+  }
+
   // ---------- run ----------
   if (!program) return { output, error: { line: 0, msg: 'No program block found' }, staticErrors: null, leaks: 0 };
   try {
     globals = makeFrame(program);
+    calls.push({ name: program.name, kind: 'program', frame: globals, line: 0 });
     execBlock(program.body, globals, program);
   } catch (e) {
     // the JS stack can run out before RECURSION_CAP on the main thread (the worker runner has a bigger one)

@@ -13,12 +13,23 @@
 //
 // input() blocks the worker with Atomics.wait on the shared buffer until the main thread
 // hands over a line, so the interpreter stays synchronous.
+//
+// Debugging works the same way. startRunWith(..., { debug: { breakpoints, pauseAtStart } })
+// gives the worker a second shared buffer. Before each step the worker decides whether to
+// stop (a breakpoint, or the step the last command asked for); if so it posts 'paused' with
+// the variables and waits until resume(mode) puts a command in that buffer. The breakpoints
+// live there too, so they can change while the program runs.
 'use strict';
 
 const CHUNK_BYTES = 64 * 1024; // a longer input line crosses over in several chunks
 // shared control words: [0] 0 = worker is waiting, 1 = the last chunk of a line is ready,
 // 2 = no more input, 3 = a chunk is ready and more follow; [1] byte length of the chunk
 const WAITING = 0, READY = 1, CLOSED = 2, PART = 3;
+// debug buffer, Int32: [0] command (0 = worker is paused, else one of RESUME), [1] number of
+// breakpoints, [2...] their 0-based lines
+const MAX_BREAKPOINTS = 1024;
+const RESUME = { step: 1, over: 2, out: 3, continue: 4 };
+const MODE = ['', 'step', 'over', 'out', 'continue'];
 
 const concat = (chunks) => {
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
@@ -34,8 +45,9 @@ const concat = (chunks) => {
  */
 function serveRun(data, post) {
   const { runProgram } = require('./interpreter');
-  const { text, input = '', opts = {}, shared } = data;
+  const { text, input = '', opts = {}, shared, debug } = data;
   const io = {};
+  if (debug) io.onStep = debugStepper(debug, post);
   if (shared) {
     const ctl = new Int32Array(shared, 0, 2);
     const bytes = new Uint8Array(shared, 8);
@@ -57,6 +69,25 @@ function serveRun(data, post) {
     };
   }
   post({ type: 'done', result: runProgram(text, input, { ...opts, ...io }) });
+}
+
+/** Worker side: the interpreter's onStep, pausing where the main thread asked. */
+function debugStepper({ shared, pauseAtStart }, post) {
+  const dbg = new Int32Array(shared);
+  let mode = pauseAtStart ? 'step' : 'continue';
+  let from = 0; // the call depth of the last pause
+  return ({ line, depth, snapshot }) => {
+    let breakpoint = false;
+    const n = Atomics.load(dbg, 1);
+    for (let i = 0; i < n && !breakpoint; i++) breakpoint = dbg[2 + i] === line;
+    const stop = breakpoint || mode === 'step' || (mode === 'over' && depth <= from) || (mode === 'out' && depth < from);
+    if (!stop) return;
+    Atomics.store(dbg, 0, 0);
+    post({ type: 'paused', line, depth, breakpoint, frames: snapshot() });
+    Atomics.wait(dbg, 0, 0);
+    mode = MODE[Atomics.load(dbg, 0)] || 'continue';
+    from = depth;
+  };
 }
 
 const crash = (msg) => ({ output: [], error: { line: 0, msg }, staticErrors: null, leaks: 0 });
@@ -81,12 +112,26 @@ function runOnceWith(spawn, text, input = '', opts = {}) {
  * Interactive run: output arrives line by line, input is asked for when needed.
  * @param {Function} spawn see the top of this file
  * @param {string} text
- * @param {{onOutput: (line: string) => void, onNeedInput: () => void, onDone: (result: any) => void}} handlers
- *   onDone gets the run result, or null when the run was killed
- * @param {object} [opts] runProgram options
- * @returns {{sendLine: (line: string) => void, endInput: () => void, kill: () => void}}
+ * @param {{onOutput: (line: string) => void, onNeedInput: () => void, onDone: (result: any) => void,
+ *   onPause?: (pause: {line: number, depth: number, breakpoint: boolean, frames: object[]}) => void}} handlers
+ *   onDone gets the run result, or null when the run was killed; onPause is called when a
+ *   debugged run stops (frames: see snapshot in interpreter.js)
+ * @param {object} [opts] runProgram options, plus debug: {breakpoints?: number[], pauseAtStart?: boolean}
+ *   to run under the debugger (0-based lines)
+ * @returns {{sendLine: (line: string) => void, endInput: () => void, kill: () => void,
+ *   resume: (mode: 'step'|'over'|'out'|'continue') => void, setBreakpoints: (lines: number[]) => void}}
  */
 function startRunWith(spawn, text, handlers, opts = {}) {
+  const { debug, ...runOpts } = opts;
+  const dbgShared = debug ? new SharedArrayBuffer(4 * (2 + MAX_BREAKPOINTS)) : null;
+  const dbg = dbgShared && new Int32Array(dbgShared);
+  const setBreakpoints = (lines) => {
+    if (!dbg) return;
+    const list = [...new Set(lines)].slice(0, MAX_BREAKPOINTS);
+    list.forEach((l, i) => Atomics.store(dbg, 2 + i, l));
+    Atomics.store(dbg, 1, list.length);
+  };
+  if (debug) setBreakpoints(debug.breakpoints || []);
   const shared = new SharedArrayBuffer(8 + CHUNK_BYTES);
   const ctl = new Int32Array(shared, 0, 2);
   const bytes = new Uint8Array(shared, 8);
@@ -100,10 +145,13 @@ function startRunWith(spawn, text, handlers, opts = {}) {
     Atomics.store(ctl, 1, data.length);
     wake(chunks.length ? PART : READY);
   };
-  const w = spawn({ text, input: '', opts, shared }, {
+  const data = { text, input: '', opts: runOpts, shared };
+  if (debug) data.debug = { shared: dbgShared, pauseAtStart: !!debug.pauseAtStart };
+  const w = spawn(data, {
     message: (m) => {
       if (finished) return;
       if (m.type === 'out') handlers.onOutput(m.line);
+      else if (m.type === 'paused') { if (handlers.onPause) handlers.onPause(m); }
       else if (m.type === 'need-input') handlers.onNeedInput();
       else if (m.type === 'next-chunk') sendChunk();
       else if (m.type === 'done') { finish(m.result); w.terminate(); }
@@ -128,6 +176,13 @@ function startRunWith(spawn, text, handlers, opts = {}) {
       wake(CLOSED);
       w.terminate();
     },
+    /** Let a paused run go on: one step, over a call, out of the call, or to the next breakpoint. */
+    resume(mode = 'continue') {
+      if (!dbg || finished) return;
+      Atomics.store(dbg, 0, RESUME[mode] || RESUME.continue);
+      Atomics.notify(dbg, 0);
+    },
+    setBreakpoints,
   };
 }
 
