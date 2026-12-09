@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0
+
+- **Format Document** (`Shift+Alt+F` in VS Code), `tpseudo format` on the command line and `format()` in the library. It fixes indentation (two spaces per block; `case` labels one step in, their statements two), keyword case, spacing around operators and after commas, and the blank lines the checker forbids. Comments are kept as written. A line is only re-spaced when it reads as exactly the same tokens afterwards, so a program never changes meaning. `tpseudo format --check` lists files that need it without touching them; `tpseudo format -` formats stdin. `fmt` works as a short name.
+- **Debugging** in the library: `startRunWith(..., { debug: { breakpoints, pauseAtStart } })` pauses before a line runs and reports the call stack and every variable (arrays, records and pointers included); `resume('step' | 'over' | 'out' | 'continue')` goes on and `setBreakpoints()` works while running. `runProgram` takes an `onStep` hook for the same thing inline. `RunSession` passes `onPause`, `resume` and `setBreakpoints` through. The web editor uses it; the VS Code extension does not have a debugger yet.
+- `npm run check` also checks the formatter and the debugger, and the robustness pass formats every damaged program too.
+
 ## 0.10.0
 
 - The checker and runner are a library: `require('telkom-pseudocode')` gives `analyze`, `runProgram`, completion, hover, definition, references, outline and rename (`lang/index.js`). It needs nothing from Node, so it can be bundled into a web page.

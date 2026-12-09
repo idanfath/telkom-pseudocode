@@ -1,7 +1,7 @@
 {
   "name": "telkom-pseudocode",
   "description": "Write, check and explain Telkom University pseudocode (kamus, algoritma, endprogram), and verify it with the tpseudo checker",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "author": { "name": "idanfath" },
   "homepage": "https://github.com/idanfath/telkom-pseudocode#agent-skill",
   "repository": "https://github.com/idanfath/telkom-pseudocode",

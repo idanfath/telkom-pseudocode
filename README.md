@@ -126,6 +126,13 @@ The program runs in a terminal. Output appears as it is printed and `input(...)`
 </details>
 
 <details>
+<summary><b>Format Document</b> (<code>Shift+Alt+F</code>)</summary>
+
+Fixes indentation (two spaces per block; `case` labels one step in, their statements two), keyword case (`PROGRAM` → `program`), spacing around operators and after commas, and the blank lines the checker forbids. Comments stay as written. A line is only re-spaced when it still reads as exactly the same tokens afterwards, so formatting never changes what a program does.
+
+</details>
+
+<details>
 <summary><b>Editing</b></summary>
 
 Highlighting for comments `{ }`, strings, chars, numbers, keywords, types, `NIL` and operators; `{ }` comment toggle, bracket matching, indentation and folding for every block; snippets for `program`, `function`, `procedure`, `if`, `case`, `for`, `while`, `repeat`, `array`, `struct`, `sll`, `output`.
@@ -141,12 +148,16 @@ tpseudo main.pseudo                 # check, then run; input() reads what you ty
 tpseudo main.pseudo < input.txt     # or reads from a file
 tpseudo check a.pseudo b.pseudo     # errors and warnings, no run
 tpseudo check - < code.txt          # check code piped in on stdin
+tpseudo format a.pseudo b.pseudo    # fix indentation, spacing and keyword case in place (also: fmt)
+tpseudo format --check *.pseudo     # list the files that need it, change nothing
+tpseudo format - < messy.txt        # format what is piped in, print it
 ```
 
 | Option | |
 |---|---|
 | `--max-steps <n>` | stop after `n` steps (default 10,000,000; `0` = no limit) |
 | `--no-check` | run even when the checker finds errors |
+| `--check` | `format` only: change nothing, list the files that need formatting (exit `1` if any) |
 | `--no-color` | plain output (also when `NO_COLOR` is set) |
 
 Errors go to stderr as `file:line:col: error: message`, program output to stdout. Files may be UTF-8 (with or without a byte order mark) or UTF-16, as Windows Notepad saves them.
@@ -154,7 +165,7 @@ Errors go to stderr as `file:line:col: error: message`, program output to stdout
 | Exit code | Meaning |
 |---|---|
 | `0` | ok |
-| `1` | checker errors |
+| `1` | checker errors (`format --check`: files need formatting) |
 | `2` | runtime error |
 | `3` | bad arguments or unreadable file |
 | `130` | stopped with `Ctrl+C` |
@@ -203,6 +214,7 @@ const { analyze, runProgram } = require('telkom-pseudocode');
 
 analyze(source);                    // [{ line, col, endCol, sev, msg }]  0-based; sev 0 = error
 runProgram(source, '3 4');          // { output: [...], error, staticErrors, leaks }  input given up front
+format(source);                     // the same program in the course's style
 ```
 
 The main entry needs nothing from Node, so a bundler can put it in a web page. It also has completion (`getCompletions`), hover, definition, references, outline and rename, as the extension uses them.
@@ -224,9 +236,11 @@ sequenceDiagram
 - **Node**: `require('telkom-pseudocode/lang/run-worker')` gives `startRun(text, handlers, opts)` on `worker_threads`.
 - **Browser**: start a Web Worker that calls `serveRun(event.data, postMessage)`, and pass a `spawn(data, events)` function for it to `startRunWith`. Interactive input uses `SharedArrayBuffer`, so the page must be cross-origin isolated (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`). Without that, `runOnceWith` still runs with all input given up front.
 
+**Debugging** a run: pass `debug: { breakpoints: [lines], pauseAtStart: true }` in the options of `startRunWith` (or `startRun`) and an `onPause` handler. The run stops before a line runs, and `onPause` gets `{ line, depth, breakpoint, frames }`: the program and each active call, innermost last, with their variables (arrays, records and pointers as nested items). Go on with `resume('step' | 'over' | 'out' | 'continue')`; `setBreakpoints(lines)` changes the breakpoints at any time. Lines are 0-based. The pause uses the same `Atomics.wait` as `input()`, so it needs the same cross-origin isolation in a browser. Inline, `runProgram(text, input, { onStep })` calls `onStep({ line, depth, snapshot })` before every step.
+
 ## Development
 
-No dependencies and no build step. `npm run check` runs every check: grammar, checker, runner, completion, rename, navigation, extension wiring, the command line, the skill's examples, and a robustness pass that feeds thousands of half-typed programs to all of them.
+No dependencies and no build step. `npm run check` runs every check: grammar, checker, runner, completion, rename, formatter, debugger, navigation, extension wiring, the command line, the skill's examples, and a robustness pass that feeds thousands of half-typed programs to all of them.
 
 The language lives in `lang/` and does not import VS Code:
 
