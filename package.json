@@ -100,7 +100,7 @@
     ]
   },
   "scripts": {
-    "check": "node scripts/check-grammar.mjs && node scripts/check-diagnostics.mjs && node scripts/check-interpreter.mjs && node scripts/check-completion.mjs && node scripts/check-rename.mjs && node scripts/check-navigate.mjs && node scripts/check-extension.mjs && node scripts/check-robustness.mjs && node scripts/check-cli.mjs && node scripts/check-skill.mjs",
+    "check": "node scripts/check-grammar.mjs && node scripts/check-diagnostics.mjs && node scripts/check-interpreter.mjs && node scripts/check-completion.mjs && node scripts/check-rename.mjs && node scripts/check-format.mjs && node scripts/check-navigate.mjs && node scripts/check-extension.mjs && node scripts/check-robustness.mjs && node scripts/check-cli.mjs && node scripts/check-skill.mjs",
     "build:bin": "node scripts/build-bin.mjs",
     "build:skill": "node scripts/build-skill.mjs"
   },

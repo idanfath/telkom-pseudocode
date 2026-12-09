@@ -47,6 +47,7 @@ function scenario({ docs = [], active = null, config = {} } = {}) {
     Hover: class { constructor(contents, range) { Object.assign(this, { contents, range }); } },
     DocumentSymbol: class { constructor(name, detail, kind, range, selectionRange) { Object.assign(this, { name, detail, kind, range, selectionRange, children: [] }); } },
     SymbolKind: { Module: 1, Method: 5, Function: 11, Variable: 12, Constant: 13, Struct: 22 },
+    TextEdit: { replace: (range, newText) => ({ range, newText }) },
     WorkspaceEdit: class { constructor() { this.edits = []; } replace(uri, range, text) { this.edits.push(text); } },
     EventEmitter: class {
       constructor() { this.listeners = []; this.event = (fn) => { this.listeners.push(fn); return disposable; }; }
@@ -61,6 +62,7 @@ function scenario({ docs = [], active = null, config = {} } = {}) {
       registerReferenceProvider: (sel, p) => { log.providers.references = p; return disposable; },
       registerHoverProvider: (sel, p) => { log.providers.hover = p; return disposable; },
       registerDocumentSymbolProvider: (sel, p) => { log.providers.symbols = p; return disposable; },
+      registerDocumentFormattingEditProvider: (sel, p) => { log.providers.format = p; return disposable; },
     },
     workspace: {
       textDocuments: docs,
@@ -93,9 +95,17 @@ function scenario({ docs = [], active = null, config = {} } = {}) {
   log.lines = () => plain(log.term().screen).split('\r\n').filter(l => l !== '');
   return log;
 }
-const doc = (uri, text, languageId = 'telkom-pseudocode') => ({ uri, languageId, getText: () => text });
+const doc = (uri, text, languageId = 'telkom-pseudocode') => ({ uri, languageId, getText: () => text, positionAt: (o) => o });
 const prog = (algo, kamus = '  n : integer') => `program t\nkamus\n${kamus}\nalgoritma\n${algo}\nendprogram`;
 
+// Format Document: one edit with the formatted text, none when it is formatted already
+{
+  const log = scenario({ docs: [] });
+  const messy = 'PROGRAM t\nkamus\nn:integer\nalgoritma\nn=1\nendprogram\n';
+  const edits = log.providers.format.provideDocumentFormattingEdits(doc('f', messy));
+  ok(edits.length === 1 && edits[0].newText === prog('  n = 1', '  n : integer') + '\n', 'format document gives the formatted text', JSON.stringify(edits));
+  ok(log.providers.format.provideDocumentFormattingEdits(doc('g', edits[0].newText)).length === 0, 'format document leaves formatted code alone');
+}
 // activation: every open pseudocode document gets diagnostics, not only the active one
 {
   const a = doc('a', prog('  n = 1')), b = doc('b', prog('  n = 2')), c = doc('c', 'hello', 'plaintext');

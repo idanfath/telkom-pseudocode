@@ -1,5 +1,5 @@
 // Half-typed and damaged code must never crash anything: the editor calls the checker,
-// completion, rename, hover and outline on every keystroke. Each sample is cut short at every line and at
+// completion, rename, hover and outline on every keystroke, and Format Document on anything. Each sample is cut short at every line and at
 // many character positions, and has single tokens deleted; every result must be a normal one.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -14,6 +14,7 @@ const { complete } = require('./lang/completion.js'); // the throwing versions: 
 const { renameRanges } = require('./lang/rename.js');
 const { raw: nav } = require('./lang/navigate.js');
 const { tokenize } = require('./lang/lexer.js');
+const { format } = require('./lang/format.js');
 
 let fails = 0, cases = 0;
 const fail = (what, src, e) => { fails++; if (fails <= 10) console.error(`FAIL: ${what}: ${e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e}\n--- source ---\n${src}\n---`); };
@@ -29,6 +30,14 @@ function exercise(src) {
     try { complete(src, l, c); renameRanges(src, l, c); nav.definitionAt(src, l, c); nav.referencesAt(src, l, c); nav.hoverAt(src, l, c); } catch (e) { fail('editor feature threw', src, e); }
   }
   try { nav.documentSymbols(src); } catch (e) { fail('outline threw', src, e); }
+  // formatting damaged code: no crash, nothing that reads differently, and a second pass changes nothing
+  try {
+    const once = format(src);
+    // spaces at the end of a comment don't count
+    const toks = (t) => tokenize(t).lines.flat().map(k => k.kind + ':' + (k.kind === 'comment' ? k.text.trimEnd() : k.text)).filter(k => k !== 'comment:').join(' ');
+    if (toks(once) !== toks(src)) fail('format changed the tokens', src, once);
+    else if (format(once) !== once) fail('format is not idempotent', src, once);
+  } catch (e) { fail('format threw', src, e); }
 }
 
 const files = ['samples/hello.pseudo', 'samples/all-constructs.pseudo', 'samples/linkedlist.pseudo', 'samples/bad.pseudo',
@@ -48,5 +57,5 @@ for (const f of files) {
 }
 
 if (fails) { console.error(`\n${fails} failure(s) in ${cases} damaged programs`); process.exit(1); }
-console.log(`ok: ${cases} damaged programs: checker, runner, completion, rename and navigation all stayed up`);
+console.log(`ok: ${cases} damaged programs: checker, runner, completion, rename, navigation and format all stayed up`);
 console.log('\nAll robustness checks passed.');

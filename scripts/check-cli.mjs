@@ -84,5 +84,23 @@ ok(r.code === 1 && r.err.includes("<stdin>:4:3: error: Duplicate declaration 'x'
 r = tp(['run', '-']);
 ok(r.code === 3 && r.err.includes("stdin is the program's input"), 'run - is refused', show(r));
 
+// format: in place, --check, stdin to stdout, the fmt alias
+{
+  const messy = 'PROGRAM t\nkamus\nn:integer\nalgoritma\nn=1\nendprogram\n';
+  const tidy = 'program t\nkamus\n  n : integer\nalgoritma\n  n = 1\nendprogram\n';
+  const dir = mkdtempSync(join(tmpdir(), 'tpseudo-fmt-'));
+  const f = join(dir, 'a.pseudo');
+  writeFileSync(f, messy);
+  r = tp(['format', '--check', f]);
+  ok(r.code === 1 && r.err.includes('a.pseudo') && readFileSync(f, 'utf8') === messy, 'format --check lists the file, changes nothing, exits 1', show(r));
+  r = tp(['format', f]);
+  ok(r.code === 0 && readFileSync(f, 'utf8') === tidy, 'format rewrites the file', show(r));
+  r = tp(['fmt', '--check', f]);
+  ok(r.code === 0, 'fmt --check: nothing left to do', show(r));
+  rmSync(dir, { recursive: true, force: true });
+  r = tp(['format', '-'], messy);
+  ok(r.code === 0 && r.out === tidy, 'format - prints the formatted stdin', show(r));
+}
+
 if (fails) { console.error(`\n${fails} failure(s)`); process.exit(1); }
 console.log('\nall CLI checks passed');

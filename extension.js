@@ -9,6 +9,7 @@ const { RunSession } = require('./lang/run-session');
 const { getCompletions } = require('./lang/completion');
 const { findRenameRanges, isValidNewName } = require('./lang/rename');
 const { definitionAt, referencesAt, hoverAt, documentSymbols } = require('./lang/navigate');
+const { format } = require('./lang/format');
 
 const LANG = 'telkom-pseudocode';
 const SEL = { language: LANG };
@@ -139,6 +140,17 @@ function activate(context) {
       const edit = new vscode.WorkspaceEdit();
       for (const q of renameAt(doc, pos).ranges) edit.replace(doc.uri, new vscode.Range(q.line, q.col, q.line, q.endCol), newName);
       return edit;
+    },
+  }));
+
+  // ---------- Format Document (Shift+Alt+F) ----------
+  // The course's style: two spaces per level whatever the editor's tab size is.
+  context.subscriptions.push(vscode.languages.registerDocumentFormattingEditProvider(SEL, {
+    provideDocumentFormattingEdits(doc) {
+      const text = doc.getText();
+      const out = format(text);
+      if (out === text) return [];
+      return [vscode.TextEdit.replace(new vscode.Range(doc.positionAt(0), doc.positionAt(text.length)), out)];
     },
   }));
 

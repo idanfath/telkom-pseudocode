@@ -3,13 +3,16 @@
 //
 //   tpseudo [run] <file>      check the file, then run it; input() reads from stdin
 //   tpseudo check <file>...   report errors and warnings without running ('-' reads stdin)
+//   tpseudo format <file>...  fix indentation, spacing and keyword case in place ('-': stdin to stdout)
 //
-// Exit codes: 0 ok, 1 static errors, 2 runtime error, 3 usage or file error, 130 interrupted.
+// Exit codes: 0 ok, 1 static errors (format --check: a file needs formatting), 2 runtime error,
+// 3 usage or file error, 130 interrupted.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 const { analyze } = require('../lang/analyzer');
+const { format } = require('../lang/format');
 const { startRun } = require('../lang/run-worker');
 
 const EXIT = { OK: 0, STATIC: 1, RUNTIME: 2, USAGE: 3 };
@@ -18,24 +21,28 @@ const USAGE = `Usage:
   tpseudo [run] <file>       check the file, then run it (input() reads stdin)
   tpseudo check <file>...    report errors and warnings without running
                              (use - as the file to check what is piped in)
+  tpseudo format <file>...   fix indentation, spacing and keyword case in place
+                             (- formats what is piped in and prints it; also: fmt)
 
 Options:
   --max-steps <n>   stop the program after n steps (default 10000000, 0 = no limit)
   --no-check        run even when the checker finds errors
+  --check           format: change nothing, list the files that need formatting
   --no-color        plain output (also when NO_COLOR is set)
   -h, --help        show this help
   -v, --version     show the version
 
-Exit codes: 0 ok, 1 static errors, 2 runtime error, 3 usage or file error`;
+Exit codes: 0 ok, 1 static errors (or files to format), 2 runtime error, 3 usage or file error`;
 
 function parseArgs(argv) {
-  const o = { cmd: 'run', files: [], maxSteps: undefined, check: true, color: undefined };
+  const o = { cmd: 'run', files: [], maxSteps: undefined, check: true, color: undefined, checkOnly: false };
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '-h' || a === '--help') o.help = true;
     else if (a === '-v' || a === '--version') o.version = true;
     else if (a === '--no-check') o.check = false;
+    else if (a === '--check') o.checkOnly = true;
     else if (a === '--no-color') o.color = false;
     else if (a === '--max-steps' || a.startsWith('--max-steps=')) {
       const v = a.includes('=') ? a.slice(a.indexOf('=') + 1) : argv[++i];
@@ -46,7 +53,8 @@ function parseArgs(argv) {
     else if (a.startsWith('-') && a !== '-') throw new Error(`Unknown option '${a}'`);
     else rest.push(a);
   }
-  if (rest[0] === 'run' || rest[0] === 'check') o.cmd = rest.shift();
+  if (rest[0] === 'fmt') rest[0] = 'format';
+  if (rest[0] === 'run' || rest[0] === 'check' || rest[0] === 'format') o.cmd = rest.shift();
   o.files = rest;
   return o;
 }
@@ -81,6 +89,8 @@ function main() {
     catch (e) { process.stderr.write(`tpseudo: cannot read ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}\n`); return EXIT.USAGE; }
   }
 
+  if (o.cmd === 'format') return formatFiles(o.files, sources, o.checkOnly, c);
+
   const report = (file, d) => {
     const kind = d.sev === 0 ? c.red('error') : c.yellow('warning');
     process.stderr.write(`${c.bold(`${file}:${d.line + 1}:${d.col + 1}`)}: ${kind}: ${d.msg}\n`);
@@ -109,6 +119,29 @@ function main() {
     }
   }
   return run(text, o, c);
+}
+
+// Rewrites each file in place (keeping its line endings); '-' goes from stdin to stdout. With
+// --check nothing is written: the files that would change are listed and the exit code is 1.
+function formatFiles(names, sources, checkOnly, c) {
+  let changed = 0;
+  sources.forEach(({ file, text }, i) => {
+    const out = format(text);
+    if (names[i] === '-') {
+      if (checkOnly) { if (out !== text) { changed++; process.stderr.write(`${file}\n`); } }
+      else process.stdout.write(out);
+      return;
+    }
+    if (out === text) return;
+    changed++;
+    if (checkOnly) process.stderr.write(`${file}\n`);
+    else { fs.writeFileSync(names[i], out); process.stderr.write(c.dim(`formatted ${file}`) + '\n'); }
+  });
+  if (checkOnly) {
+    process.stderr.write(changed ? c.yellow(`${changed} file(s) need formatting`) + '\n' : c.dim('All files are formatted.') + '\n');
+    return changed ? EXIT.STATIC : EXIT.OK;
+  }
+  return EXIT.OK;
 }
 
 function run(text, o, c) {

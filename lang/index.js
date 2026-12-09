@@ -10,6 +10,7 @@ const { tokenize, KEYWORDS, BASE_TYPES, BUILTIN_FUNCTIONS } = require('./lexer')
 const { findRenameRanges, renameRanges, isValidNewName } = require('./rename');
 const { serveRun, runOnceWith, startRunWith } = require('./run-protocol');
 const { RunSession } = require('./run-session');
+const { format } = require('./format');
 const { version } = require('../package.json');
 
 module.exports = {
@@ -21,5 +22,5 @@ module.exports = {
   // running: inline, or on a worker started by the caller (see run-protocol.js)
   runProgram, serveRun, runOnceWith, startRunWith, RunSession,
   // editor features
-  getCompletions, complete, definitionAt, referencesAt, hoverAt, documentSymbols, findRenameRanges, renameRanges, isValidNewName,
+  format, getCompletions, complete, definitionAt, referencesAt, hoverAt, documentSymbols, findRenameRanges, renameRanges, isValidNewName,
 };
