@@ -84,7 +84,8 @@ function debugStepper({ shared, pauseAtStart }, post) {
     if (!stop) return;
     Atomics.store(dbg, 0, 0);
     post({ type: 'paused', line, depth, breakpoint, frames: snapshot() });
-    Atomics.wait(dbg, 0, 0);
+    // wait for a command; a wake-up without one (a browser may give those) is not a resume
+    while (Atomics.load(dbg, 0) === 0) Atomics.wait(dbg, 0, 0);
     mode = MODE[Atomics.load(dbg, 0)] || 'continue';
     from = depth;
   };
