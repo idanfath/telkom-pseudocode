@@ -197,6 +197,11 @@ These follow the course material as far as it goes. Course modules differ; your 
 - `div` and `mod` both truncate toward zero: `-7 div 3 = -2`, `-7 mod 3 = -1`.
 - `repeat` runs at least once and stops when its condition is true.
 
+## Not done yet
+
+- The VS Code extension has no debugger UI. The debugger hook is in the library (see [Use as a library](#use-as-a-library)) and the [web editor](https://pseudo.zidanbox.com) uses it, but the extension cannot set breakpoints or step yet.
+- Messages (problems, run errors, the command line) are English only. The web editor's own interface is in Indonesian and English.
+
 ## Agent skill
 
 [`skills/telkom-pseudocode/SKILL.md`](skills/telkom-pseudocode/SKILL.md) teaches an AI assistant the format: types, `kamus` declarations, control flow, functions and procedures, pointers, linked lists, and the common mistakes. It loads when you mention pseudocode, `kamus`, `algoritma` and similar, or ask to convert code to or from pseudocode.
