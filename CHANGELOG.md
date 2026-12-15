@@ -5,6 +5,7 @@
 - **Messages in Indonesian**: problems, run errors, hovers, completion and the command line. In VS Code the `telkomPseudocode.language` setting chooses (`auto` follows VS Code's display language); `tpseudo` takes `--lang id`, `TPSEUDO_LANG=id`, or an Indonesian system locale; the library has `setLanguage('id')`. English stays the default everywhere else. `npm run check` fails when a message has no Indonesian text.
 - **Debugger in VS Code**: breakpoints, step over / into / out, pause, the call stack, variables, hover and Watch. `F5` on a `.pseudo` file starts it without a `launch.json`, and so does the new *Debug File* command and button. The program runs in the same terminal as Run File, so `input()` works as usual. A breakpoint on a line that never runs (`kamus`, `endif`, a blank line) moves down to the next one that does.
 - The library's debugger can stop a running program: `pause()` on a run and on `RunSession`.
+- A debugged run tells which lines ran: `ran` on every pause and on the result. The web editor marks them.
 - A run stopped by the step limit has `error.code === 'step-limit'`, so a program using the library does not have to read the message.
 
 ## 0.11.0

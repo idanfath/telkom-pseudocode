@@ -50,7 +50,8 @@ function serveRun(data, post) {
   const { runProgram } = require('./interpreter');
   const { text, input = '', opts = {}, shared, debug } = data;
   const io = {};
-  if (debug) io.onStep = debugStepper(debug, post);
+  const stepper = debug && debugStepper(debug, post);
+  if (stepper) io.onStep = stepper.onStep;
   if (shared) {
     const ctl = new Int32Array(shared, 0, 2);
     const bytes = new Uint8Array(shared, 8);
@@ -71,7 +72,9 @@ function serveRun(data, post) {
       }
     };
   }
-  post({ type: 'done', result: runProgram(text, input, { ...opts, ...io }) });
+  const result = runProgram(text, input, { ...opts, ...io });
+  if (stepper) result.ran = stepper.takeRan();
+  post({ type: 'done', result });
 }
 
 /** Worker side: the interpreter's onStep, pausing where the main thread asked. */
@@ -79,19 +82,23 @@ function debugStepper({ shared, pauseAtStart }, post) {
   const dbg = new Int32Array(shared);
   let mode = pauseAtStart ? 'step' : 'continue';
   let from = 0; // the call depth of the last pause
-  return ({ line, depth, snapshot }) => {
+  const ran = new Set(); // the lines run since the last pause
+  const takeRan = () => { const list = [...ran]; ran.clear(); return list; };
+  const onStep = ({ line, depth, snapshot }) => {
     let breakpoint = false;
     const n = Atomics.load(dbg, 1);
     for (let i = 0; i < n && !breakpoint; i++) breakpoint = dbg[2 + i] === line;
     const stop = breakpoint || Atomics.load(dbg, 0) === PAUSE || mode === 'step' || (mode === 'over' && depth <= from) || (mode === 'out' && depth < from);
-    if (!stop) return;
+    if (!stop) { ran.add(line); return; }
     Atomics.store(dbg, 0, 0);
-    post({ type: 'paused', line, depth, breakpoint, frames: snapshot() });
+    post({ type: 'paused', line, depth, breakpoint, frames: snapshot(), ran: takeRan() });
+    ran.add(line);
     // wait for a command; a wake-up without one (a browser may give those) is not a resume
     while (Atomics.load(dbg, 0) === 0) Atomics.wait(dbg, 0, 0);
     mode = MODE[Atomics.load(dbg, 0)] || 'continue';
     from = depth;
   };
+  return { onStep, takeRan };
 }
 
 const crash = (msg) => ({ output: [], error: { line: 0, msg }, staticErrors: null, leaks: 0 });
@@ -117,9 +124,11 @@ function runOnceWith(spawn, text, input = '', opts = {}) {
  * @param {Function} spawn see the top of this file
  * @param {string} text
  * @param {{onOutput: (line: string) => void, onNeedInput: () => void, onDone: (result: any) => void,
- *   onPause?: (pause: {line: number, depth: number, breakpoint: boolean, frames: object[]}) => void}} handlers
+ *   onPause?: (pause: {line: number, depth: number, breakpoint: boolean, frames: object[],
+ *   ran: number[]}) => void}} handlers
  *   onDone gets the run result, or null when the run was killed; onPause is called when a
- *   debugged run stops (frames: see snapshot in interpreter.js)
+ *   debugged run stops (frames: see snapshot in interpreter.js; ran: the lines that ran since the
+ *   stop before). The result of a debugged run has ran too, for the lines after its last stop
  * @param {object} [opts] runProgram options, plus debug: {breakpoints?: number[], pauseAtStart?: boolean}
  *   to run under the debugger (0-based lines)
  * @returns {{sendLine: (line: string) => void, endInput: () => void, kill: () => void,

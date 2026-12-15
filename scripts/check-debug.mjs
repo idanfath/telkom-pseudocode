@@ -93,6 +93,7 @@ const debugRun = (text, debug, plan) => new Promise((resolve) => {
   ok(where === '11@0 12@0 13@0 14@0 15@0 24@1 16@0', 'step, over, into a call, out of it', where);
   ok(pauses[5].frames.at(-1).name === 'f' && pauses[5].frames.length === 2, 'a pause carries the call stack');
   ok(r && r.error === null && out.join() === '20', 'the run finishes after continue', JSON.stringify(r));
+  ok(JSON.stringify([...pauses.map(p => p.ran), r.ran]) === '[[],[11],[12],[13],[14],[15],[24,25],[16,17]]', 'each stop tells which lines ran since the last one', JSON.stringify([...pauses.map(p => p.ran), r.ran]));
 }
 {
   const { pauses } = await debugRun(prog, { breakpoints: [24, 17] }, ['continue', 'continue']);
