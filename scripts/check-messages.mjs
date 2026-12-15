@@ -16,7 +16,7 @@ const ok = (cond, msg, extra = '') => { if (!cond) { fails++; console.error('FAI
 const read = (f) => readFileSync(join(root, f), 'utf8');
 
 // ---------- the code's templates, as messages.js's keys ----------
-const FILES = [...readdirSync(join(root, 'lang')).filter(f => !f.startsWith('messages-')).map(f => `lang/${f}`), 'bin/tpseudo.js', 'extension.js'];
+const FILES = [...readdirSync(join(root, 'lang')).filter(f => !f.startsWith('messages-')).map(f => `lang/${f}`), 'bin/tpseudo.js', 'extension.js', 'debug-adapter.js'];
 /** Reads the template that starts at src[i] (after its opening backtick): its key, and where it ends. */
 function template(src, i) {
   let key = '', n = 0;

@@ -2,7 +2,7 @@
   "name": "telkom-pseudocode",
   "displayName": "Telkom Pseudocode",
   "description": "Type checker, runner, VS Code extension and command line (tpseudo) for Telkom University pseudocode",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "publisher": "telkom-pseudocode",
   "repository": {
     "type": "git",
@@ -19,9 +19,13 @@
     "node": ">=18"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Debuggers"
   ],
   "main": "./extension.js",
+  "activationEvents": [
+    "onDebugResolve:telkom-pseudocode"
+  ],
   "exports": {
     ".": "./lang/index.js",
     "./lang/*": "./lang/*.js",
@@ -68,6 +72,11 @@
         "command": "telkomPseudocode.runFile",
         "title": "Telkom Pseudocode: Run File",
         "icon": "$(play)"
+      },
+      {
+        "command": "telkomPseudocode.debugFile",
+        "title": "Telkom Pseudocode: Debug File",
+        "icon": "$(debug-alt)"
       }
     ],
     "menus": {
@@ -75,7 +84,12 @@
         {
           "command": "telkomPseudocode.runFile",
           "when": "editorLangId == telkom-pseudocode",
-          "group": "navigation"
+          "group": "navigation@1"
+        },
+        {
+          "command": "telkomPseudocode.debugFile",
+          "when": "editorLangId == telkom-pseudocode",
+          "group": "navigation@2"
         }
       ]
     },
@@ -87,6 +101,21 @@
           "default": 10000000,
           "minimum": 0,
           "markdownDescription": "Run File stops a program after this many steps and reports a possible infinite loop. A step is one statement or one pass of a loop. `0` means no limit."
+        },
+        "telkomPseudocode.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "id",
+            "en"
+          ],
+          "enumItemLabels": [
+            "Auto",
+            "Bahasa Indonesia",
+            "English"
+          ],
+          "default": "auto",
+          "description": "The language of problems, run errors, hovers and completion. Auto follows VS Code's display language."
         }
       }
     },
@@ -97,10 +126,52 @@
         "mac": "cmd+f5",
         "when": "editorLangId == telkom-pseudocode"
       }
+    ],
+    "breakpoints": [
+      {
+        "language": "telkom-pseudocode"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "telkom-pseudocode",
+        "label": "Telkom Pseudocode",
+        "languages": [
+          "telkom-pseudocode"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "The .pseudo file to debug.",
+                "default": "${file}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Stop on the first instruction.",
+                "default": true
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "telkom-pseudocode",
+            "request": "launch",
+            "name": "Debug Telkom Pseudocode",
+            "program": "${file}",
+            "stopOnEntry": true
+          }
+        ]
+      }
     ]
   },
   "scripts": {
-    "check": "node scripts/check-grammar.mjs && node scripts/check-diagnostics.mjs && node scripts/check-interpreter.mjs && node scripts/check-completion.mjs && node scripts/check-rename.mjs && node scripts/check-format.mjs && node scripts/check-debug.mjs && node scripts/check-messages.mjs && node scripts/check-navigate.mjs && node scripts/check-extension.mjs && node scripts/check-robustness.mjs && node scripts/check-cli.mjs && node scripts/check-skill.mjs",
+    "check": "node scripts/check-grammar.mjs && node scripts/check-diagnostics.mjs && node scripts/check-interpreter.mjs && node scripts/check-completion.mjs && node scripts/check-rename.mjs && node scripts/check-format.mjs && node scripts/check-debug.mjs && node scripts/check-messages.mjs && node scripts/check-navigate.mjs && node scripts/check-extension.mjs && node scripts/check-debug-adapter.mjs && node scripts/check-robustness.mjs && node scripts/check-cli.mjs && node scripts/check-skill.mjs",
     "build:bin": "node scripts/build-bin.mjs",
     "build:skill": "node scripts/build-skill.mjs"
   },

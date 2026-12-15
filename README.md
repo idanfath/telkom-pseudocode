@@ -47,7 +47,7 @@ Open **[pseudo.zidanbox.com](https://pseudo.zidanbox.com)** to write, check and 
 | **Web editor** | [pseudo.zidanbox.com](https://pseudo.zidanbox.com) — browser editor with live diagnostics, interactive terminal, sample gallery and shareable links ([source](https://github.com/idanfath/telkom-pseudocode-web)). |
 | **Checker** | Catches syntax, name and type errors and the course's style rules, as you type. |
 | **Runner** | Runs programs with live output; `input(...)` waits for you to type. Overflow, out-of-bounds, `NIL` and endless loops become clear errors with a line number. |
-| **VS Code extension** | Highlighting, snippets, live checking, completion, hover, go to definition, rename, outline and a ▶ Run button. |
+| **VS Code extension** | Highlighting, snippets, live checking, completion, hover, go to definition, rename, outline, a ▶ Run button and a step debugger. |
 | **`tpseudo` command line** | Checks and runs files in any terminal. Works on its own, no Node needed. |
 | **Agent skill** | Teaches Claude, Codex, Cursor and others the format, and has them check their answers with `tpseudo`. |
 | **Library** | The same checker and runner as a package, for building your own tools (powers the web editor). |
@@ -115,6 +115,15 @@ The program runs in a terminal. Output appears as it is printed and `input(...)`
 
 </details>
 
+<details open>
+<summary><b>Debug</b> (<code>F5</code>, the debug button, or <i>Telkom Pseudocode: Debug File</i>)</summary>
+
+Click left of a line number for a breakpoint, then press `F5`; no `launch.json` needed. Without a breakpoint the program stops on its first instruction. While it is stopped, VS Code shows the variables (arrays, records and what pointers point at open up) and the call stack, and `F10` / `F11` / `Shift+F11` step over, into and out of a call. Hover a variable for its value, or add things like `arr[i]` or `p->info` to Watch. Output and `input(...)` stay in the same terminal as Run. Changing a variable's value and conditional breakpoints are not supported.
+
+In a `launch.json`: `"type": "telkom-pseudocode"`, `"request": "launch"`, `"program": "${file}"` and `"stopOnEntry"`.
+
+</details>
+
 <details>
 <summary><b>Code intelligence</b></summary>
 
@@ -139,7 +148,7 @@ Highlighting for comments `{ }`, strings, chars, numbers, keywords, types, `NIL`
 
 </details>
 
-**Setting**: `telkomPseudocode.maxSteps`, how many steps a run may take before it is reported as a possible infinite loop (`0` = no limit).
+**Settings**: `telkomPseudocode.maxSteps`, how many steps a run may take before it is reported as a possible infinite loop (`0` = no limit). `telkomPseudocode.language`, the language of problems, run errors, hovers and completion: `id`, `en`, or `auto` to follow VS Code's display language.
 
 ## Command line
 
@@ -159,6 +168,7 @@ tpseudo format - < messy.txt        # format what is piped in, print it
 | `--no-check` | run even when the checker finds errors |
 | `--check` | `format` only: change nothing, list the files that need formatting (exit `1` if any) |
 | `--no-color` | plain output (also when `NO_COLOR` is set) |
+| `--lang <en\|id>` | language of the messages (default: `TPSEUDO_LANG`, else the system's: Indonesian for an `id` locale, English otherwise) |
 
 Errors go to stderr as `file:line:col: error: message`, program output to stdout. Files may be UTF-8 (with or without a byte order mark) or UTF-16, as Windows Notepad saves them.
 
@@ -199,8 +209,7 @@ These follow the course material as far as it goes. Course modules differ; your 
 
 ## Not done yet
 
-- The VS Code extension has no debugger UI. The debugger hook is in the library (see [Use as a library](#use-as-a-library)) and the [web editor](https://pseudo.zidanbox.com) uses it, but the extension cannot set breakpoints or step yet.
-- Messages (problems, run errors, the command line) are English only. The web editor's own interface is in Indonesian and English.
+- The names of commands and settings in VS Code's own menus are in English only.
 
 ## Agent skill
 
@@ -224,6 +233,8 @@ format(source);                     // the same program in the course's style
 
 The main entry needs nothing from Node, so a bundler can put it in a web page. It also has completion (`getCompletions`), hover, definition, references, outline and rename, as the extension uses them.
 
+**Messages** are in English. `setLanguage('id')` switches everything the library says (problems, run errors, hovers, completion) to Indonesian, runs on a worker included; `getLanguage()` tells which is on.
+
 **Interactive runs** happen on a worker, so an endless program can be stopped and `input()` can wait for a line. The messages live in [`lang/run-protocol.js`](lang/run-protocol.js); only starting the worker differs by platform:
 
 ```mermaid
@@ -241,11 +252,11 @@ sequenceDiagram
 - **Node**: `require('telkom-pseudocode/lang/run-worker')` gives `startRun(text, handlers, opts)` on `worker_threads`.
 - **Browser**: start a Web Worker that calls `serveRun(event.data, postMessage)`, and pass a `spawn(data, events)` function for it to `startRunWith`. Interactive input uses `SharedArrayBuffer`, so the page must be cross-origin isolated (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`). Without that, `runOnceWith` still runs with all input given up front.
 
-**Debugging** a run: pass `debug: { breakpoints: [lines], pauseAtStart: true }` in the options of `startRunWith` (or `startRun`) and an `onPause` handler. The run stops before a line runs, and `onPause` gets `{ line, depth, breakpoint, frames }`: the program and each active call, innermost last, with their variables (arrays, records and pointers as nested items). Go on with `resume('step' | 'over' | 'out' | 'continue')`; `setBreakpoints(lines)` changes the breakpoints at any time. Lines are 0-based. The pause uses the same `Atomics.wait` as `input()`, so it needs the same cross-origin isolation in a browser. Inline, `runProgram(text, input, { onStep })` calls `onStep({ line, depth, snapshot })` before every step.
+**Debugging** a run: pass `debug: { breakpoints: [lines], pauseAtStart: true }` in the options of `startRunWith` (or `startRun`) and an `onPause` handler. The run stops before a line runs, and `onPause` gets `{ line, depth, breakpoint, frames }`: the program and each active call, innermost last, with their variables (arrays, records and pointers as nested items). Go on with `resume('step' | 'over' | 'out' | 'continue')`; `setBreakpoints(lines)` changes the breakpoints at any time, and `pause()` stops a running program before its next step. Lines are 0-based. The pause uses the same `Atomics.wait` as `input()`, so it needs the same cross-origin isolation in a browser. Inline, `runProgram(text, input, { onStep })` calls `onStep({ line, depth, snapshot })` before every step.
 
 ## Development
 
-No dependencies and no build step. `npm run check` runs every check: grammar, checker, runner, completion, rename, formatter, debugger, navigation, extension wiring, the command line, the skill's examples, and a robustness pass that feeds thousands of half-typed programs to all of them.
+No dependencies and no build step. `npm run check` runs every check: grammar, checker, runner, completion, rename, formatter, debugger, messages in both languages, navigation, extension wiring, the VS Code debugger, the command line, the skill's examples, and a robustness pass that feeds thousands of half-typed programs to all of them.
 
 The language lives in `lang/` and does not import VS Code:
 
@@ -260,9 +271,10 @@ The language lives in `lang/` and does not import VS Code:
 | `run-worker.js` | the same on a Node worker thread |
 | `run-session.js` | a run in a terminal: echo, line editing, `Ctrl+C` |
 | `completion.js`, `rename.js`, `navigate.js` | lookups into the model: completion, rename, definition, references, hover, outline |
+| `messages.js`, `messages-id.js` | every message: written in English as ``m`...` `` where it is used, with its Indonesian text in the second file (`npm run check` fails when one is missing) |
 | `index.js` | the library's public entry |
 
-`bin/tpseudo.js` is the command line. `extension.js` only connects `lang/` to VS Code: press `F5` in VS Code to open an Extension Development Host and try a file from `samples/`. `npm link` puts your working copy's `tpseudo` on your PATH.
+`bin/tpseudo.js` is the command line. `debug-adapter.js` speaks the Debug Adapter Protocol for the debugger. `extension.js` only connects these to VS Code: press `F5` in VS Code to open an Extension Development Host and try a file from `samples/`. `npm link` puts your working copy's `tpseudo` on your PATH.
 
 `skills/telkom-pseudocode/` is the agent skill and `.claude-plugin/` lists it as a Claude Code plugin. Its code blocks are tagged for `scripts/check-skill.mjs`: ` ```pseudo ` must pass the checker, ` ```pseudo wrong ` must fail it, ` ```pseudo fragment ` is not checked, and ` ```pseudo kamus name=x ` / `uses=x` share declarations between blocks.
 

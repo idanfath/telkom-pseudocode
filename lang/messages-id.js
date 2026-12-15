@@ -277,6 +277,25 @@ module.exports = {
   'Pointer declaration.': 'Deklarasi pointer.',
   'return <expr> — in procedures, bare `return` exits early.': 'return <ekspresi> — di prosedur, `return` saja berarti keluar lebih awal.',
 
+  // ---------- VS Code (extension.js, debug-adapter.js) ----------
+  'No active editor.': 'Tidak ada editor yang aktif.',
+  'OK: no issues found.': 'OK: tidak ada masalah.',
+  'Found {0} issue(s):': 'Ada {0} masalah:',
+  'Cannot rename this symbol.': 'Nama ini tidak bisa diganti.',
+  'Open a .pseudo file first.': 'Buka file .pseudo dulu.',
+  ' — raise it with the telkomPseudocode.maxSteps setting': ' — naikkan lewat pengaturan telkomPseudocode.maxSteps',
+  'Not supported: {0}': 'Tidak didukung: {0}',
+  'No program to debug: open a .pseudo file first.': 'Tidak ada program untuk di-debug: buka file .pseudo dulu.',
+  '(no value yet)': '(belum diberi nilai)',
+  '{0} more': '{0} lagi',
+  'Only variables can be shown here, like n, arr[i] or p->info': 'Yang bisa ditampilkan di sini hanya variabel, misalnya n, arr[i], atau p->info',
+  "'{0}' is not a variable here": "'{0}' bukan variabel di sini",
+  'The program is not paused': 'Program tidak sedang berhenti',
+  'Paused at the start': 'Berhenti di awal',
+  'Variables': 'Variabel',
+  'Local': 'Lokal',
+  'Global': 'Global',
+
   // ---------- the command line (bin/tpseudo.js) ----------
   [`Usage:
   tpseudo [run] <file>       check the file, then run it (input() reads stdin)

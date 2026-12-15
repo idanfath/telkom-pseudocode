@@ -1,5 +1,5 @@
-// VS Code wiring only: diagnostics, Check File, Run File (in a terminal), completion, rename,
-// go to definition, find references, hover and outline.
+// VS Code wiring only: diagnostics, Check File, Run File (in a terminal), the debugger, completion,
+// rename, go to definition, find references, hover and outline.
 // Everything about the language itself lives in lang/ and has no VS Code dependency.
 let vscode;
 try { vscode = require('vscode'); } catch { vscode = null; }
@@ -10,6 +10,8 @@ const { getCompletions } = require('./lang/completion');
 const { findRenameRanges, isValidNewName } = require('./lang/rename');
 const { definitionAt, referencesAt, hoverAt, documentSymbols } = require('./lang/navigate');
 const { format } = require('./lang/format');
+const { m, setLanguage } = require('./lang/messages');
+const { DebugAdapter } = require('./debug-adapter');
 
 const LANG = 'telkom-pseudocode';
 const SEL = { language: LANG };
@@ -30,7 +32,18 @@ function toVsDiag(d) {
   return diag;
 }
 
+// a document's path as the debugger names it: the file, or the whole address of an unsaved one
+const pathOf = (uri) => (uri.scheme === 'file' ? uri.fsPath : uri.toString());
+const setting = (key) => vscode.workspace.getConfiguration('telkomPseudocode').get(key);
+
 function activate(context) {
+  // ---------- the language of messages ----------
+  const applyLanguage = () => {
+    const chosen = setting('language');
+    setLanguage(chosen === 'id' || chosen === 'en' ? chosen : /^id\b/i.test(vscode.env.language) ? 'id' : 'en');
+  };
+  applyLanguage();
+
   // ---------- live diagnostics ----------
   const collection = vscode.languages.createDiagnosticCollection(LANG);
   const refresh = (doc) => {
@@ -49,6 +62,11 @@ function activate(context) {
     vscode.workspace.onDidOpenTextDocument(refresh),
     vscode.workspace.onDidChangeTextDocument((e) => schedule(e.document)),
     vscode.workspace.onDidSaveTextDocument(refresh),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration('telkomPseudocode.language')) return;
+      applyLanguage();
+      vscode.workspace.textDocuments.forEach(refresh);
+    }),
     vscode.workspace.onDidCloseTextDocument((doc) => collection.delete(doc.uri)),
   );
   for (const doc of vscode.workspace.textDocuments || []) refresh(doc); // documents opened before activation
@@ -57,52 +75,114 @@ function activate(context) {
   const checkOut = vscode.window.createOutputChannel('Telkom Pseudocode');
   context.subscriptions.push(checkOut, vscode.commands.registerCommand('telkomPseudocode.checkFile', () => {
     const editor = vscode.window.activeTextEditor;
-    if (!editor) { vscode.window.showInformationMessage('No active editor.'); return; }
+    if (!editor) { vscode.window.showInformationMessage(m`No active editor.`); return; }
     const found = analyze(editor.document.getText());
     checkOut.clear();
-    if (found.length === 0) checkOut.appendLine('OK: no issues found.');
+    if (found.length === 0) checkOut.appendLine(m`OK: no issues found.`);
     else {
-      checkOut.appendLine(`Found ${found.length} issue(s):`);
-      found.forEach(d => checkOut.appendLine(` - line ${d.line + 1}: ${d.msg}`));
+      checkOut.appendLine(m`Found ${found.length} issue(s):`);
+      found.forEach(d => checkOut.appendLine(` - ${m`line ${d.line + 1}: ${d.msg}`}`));
     }
     checkOut.show(true);
   }));
 
-  // ---------- Run File: one terminal, reused for every run ----------
+  // ---------- one terminal, reused by Run File and the debugger ----------
   const screen = new vscode.EventEmitter(); // text for the terminal
-  let terminal = null, opened = false, session = null, queued = null;
-  const startRun = (text) => {
-    if (session) session.kill();
-    screen.fire(CLEAR_SCREEN);
-    const n = vscode.workspace.getConfiguration ? Number(vscode.workspace.getConfiguration('telkomPseudocode').get('maxSteps')) : NaN;
-    const maxSteps = n === 0 ? Infinity : Number.isInteger(n) && n > 0 ? n : undefined;
-    session = new RunSession(text, (data) => screen.fire(data), { opts: { maxSteps }, limitHint: ' — raise it with the telkomPseudocode.maxSteps setting' });
-    session.start();
-  };
+  let terminal = null, opened = false, session = null;
+  let whenOpen = null; // who waits for the terminal to open: told true, or false when it never will
+  const settle = (ready) => { const tell = whenOpen; whenOpen = null; if (tell) tell(ready); };
   const closeRun = () => {
     if (session) session.kill();
-    session = null; terminal = null; opened = false; queued = null;
+    session = null; terminal = null; opened = false;
+    settle(false);
   };
-  context.subscriptions.push(screen, { dispose: () => { const t = terminal; closeRun(); if (t) t.dispose(); } });
-  context.subscriptions.push(vscode.commands.registerCommand('telkomPseudocode.runFile', () => {
-    const editor = vscode.window.activeTextEditor;
-    if (!editor || editor.document.languageId !== LANG) { vscode.window.showInformationMessage('Open a .pseudo file first.'); return; }
-    const text = editor.document.getText();
+  /** Show the terminal, then call then(true); a later call before it has opened takes over. */
+  const showTerminal = (text, then) => {
+    settle(false);
     if (!terminal) {
       terminal = vscode.window.createTerminal({
         name: 'Telkom Pseudocode',
         pty: {
           onDidWrite: screen.event,
-          open: () => { opened = true; if (queued !== null) { const t = queued; queued = null; startRun(t); } },
+          open: () => { opened = true; settle(true); },
           close: closeRun, // the user closed the terminal: stop whatever is running
           handleInput: (data) => { if (session) session.handleInput(data); },
         },
       });
     }
     terminal.show(!callsInput(text)); // take keyboard focus only when the program will ask for input
-    if (opened) startRun(text);
-    else queued = text; // the terminal is still opening
-  }));
+    if (opened) then(true);
+    else whenOpen = then;
+  };
+  /** A program on a clear screen, not started yet. The one before it is stopped. */
+  const newSession = (text, options = {}) => {
+    if (session) session.kill();
+    screen.fire(CLEAR_SCREEN);
+    const n = Number(setting('maxSteps') ?? NaN);
+    const maxSteps = n === 0 ? Infinity : Number.isInteger(n) && n > 0 ? n : undefined;
+    session = new RunSession(text, (data) => screen.fire(data), {
+      ...options, opts: { maxSteps, ...options.opts }, limitHint: m` — raise it with the telkomPseudocode.maxSteps setting`,
+    });
+    return session;
+  };
+  context.subscriptions.push(screen, { dispose: () => { const t = terminal; closeRun(); if (t) t.dispose(); } });
+
+  // ---------- Run File, Debug File ----------
+  const activeProgram = () => {
+    const editor = vscode.window.activeTextEditor;
+    if (editor && editor.document.languageId === LANG) return editor.document;
+    vscode.window.showInformationMessage(m`Open a .pseudo file first.`);
+    return null;
+  };
+  context.subscriptions.push(
+    vscode.commands.registerCommand('telkomPseudocode.runFile', () => {
+      const doc = activeProgram();
+      if (!doc) return;
+      const text = doc.getText();
+      showTerminal(text, (ready) => { if (ready) newSession(text).start(); });
+    }),
+    vscode.commands.registerCommand('telkomPseudocode.debugFile', () => {
+      const doc = activeProgram();
+      if (doc) return vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(doc.uri), launchConfig(doc));
+    }),
+  );
+
+  // ---------- debugger (debug-adapter.js): F5, Debug File or a launch.json entry ----------
+  const launchConfig = (doc) => ({
+    type: LANG, request: 'launch', name: 'Debug Telkom Pseudocode', program: pathOf(doc.uri),
+    stopOnEntry: !hasBreakpoint(doc.uri), // with nowhere to stop, it would just run
+  });
+  const hasBreakpoint = (uri) => vscode.debug.breakpoints
+    .some(b => b.enabled && b.location && String(b.location.uri) === String(uri));
+  const readProgram = async (path) => { // the editor's text when the file is open, saved or not
+    const doc = vscode.workspace.textDocuments.find(d => pathOf(d.uri) === path);
+    return (doc || await vscode.workspace.openTextDocument(vscode.Uri.file(path))).getText();
+  };
+  context.subscriptions.push(
+    vscode.debug.registerDebugConfigurationProvider(LANG, {
+      resolveDebugConfiguration(folder, config) {
+        // the program talks in the terminal: keep the Debug Console from opening over it
+        const defaults = { internalConsoleOptions: 'neverOpen' };
+        if (config.type || config.request || config.name) return { ...defaults, ...config };
+        const doc = activeProgram(); // F5 without a launch.json
+        return doc ? { ...defaults, ...config, ...launchConfig(doc) } : undefined;
+      },
+    }),
+    vscode.debug.registerDebugAdapterDescriptorFactory(LANG, {
+      createDebugAdapterDescriptor() {
+        const messages = new vscode.EventEmitter();
+        const adapter = new DebugAdapter((message) => messages.fire(message), {
+          readFile: readProgram,
+          start: (text, options) => new Promise((resolve) => showTerminal(text, (ready) => resolve(ready ? newSession(text, options) : null))),
+        });
+        return new vscode.DebugAdapterInlineImplementation({
+          onDidSendMessage: messages.event,
+          handleMessage: (message) => { adapter.handle(message); },
+          dispose: () => { adapter.dispose(); messages.dispose(); },
+        });
+      },
+    }),
+  );
 
   // ---------- completion ----------
   const KIND_MAP = {
@@ -125,7 +205,7 @@ function activate(context) {
   // ---------- rename ----------
   const renameAt = (doc, pos) => {
     const r = findRenameRanges(doc.getText(), pos.line, pos.character);
-    if (!r || !r.ranges.length) throw new Error('Cannot rename this symbol.');
+    if (!r || !r.ranges.length) throw new Error(m`Cannot rename this symbol.`);
     return r;
   };
   context.subscriptions.push(vscode.languages.registerRenameProvider(SEL, {

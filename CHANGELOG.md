@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0
+
+- **Messages in Indonesian**: problems, run errors, hovers, completion and the command line. In VS Code the `telkomPseudocode.language` setting chooses (`auto` follows VS Code's display language); `tpseudo` takes `--lang id`, `TPSEUDO_LANG=id`, or an Indonesian system locale; the library has `setLanguage('id')`. English stays the default everywhere else. `npm run check` fails when a message has no Indonesian text.
+- **Debugger in VS Code**: breakpoints, step over / into / out, pause, the call stack, variables, hover and Watch. `F5` on a `.pseudo` file starts it without a `launch.json`, and so does the new *Debug File* command and button. The program runs in the same terminal as Run File, so `input()` works as usual. A breakpoint on a line that never runs (`kamus`, `endif`, a blank line) moves down to the next one that does.
+- The library's debugger can stop a running program: `pause()` on a run and on `RunSession`.
+- A run stopped by the step limit has `error.code === 'step-limit'`, so a program using the library does not have to read the message.
+
 ## 0.11.0
 
 - **Format Document** (`Shift+Alt+F` in VS Code), `tpseudo format` on the command line and `format()` in the library. It fixes indentation (two spaces per block; `case` labels one step in, their statements two), keyword case, spacing around operators and after commas, and the blank lines the checker forbids. Comments are kept as written. A line is only re-spaced when it reads as exactly the same tokens afterwards, so a program never changes meaning. `tpseudo format --check` lists files that need it without touching them; `tpseudo format -` formats stdin. `fmt` works as a short name.

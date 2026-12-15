@@ -27,7 +27,7 @@ const origLoad = Module._load;
 Module._load = function (req, ...rest) { return req === 'vscode' ? vscode : origLoad.call(this, req, ...rest); };
 const ext = require('./extension.js');
 
-function scenario({ docs = [], active = null, config = {} } = {}) {
+function scenario({ docs = [], active = null, config = {}, language = 'en', breakpoints = [] } = {}) {
   const log = { channels: [], sets: new Map(), terminals: [], handlers: {}, commands: {}, rename: null, providers: {} };
   const ev = (name) => (fn) => { log.handlers[name] = fn; return { dispose() {} }; };
   const disposable = { dispose() {} };
@@ -54,6 +54,15 @@ function scenario({ docs = [], active = null, config = {} } = {}) {
       fire(data) { for (const fn of this.listeners) fn(data); }
       dispose() {}
     },
+    env: { language },
+    Uri: { file: (path) => uriOf(path) },
+    DebugAdapterInlineImplementation: class { constructor(implementation) { this.implementation = implementation; } },
+    debug: {
+      breakpoints,
+      registerDebugConfigurationProvider: (type, p) => { log.providers.debugConfig = p; return disposable; },
+      registerDebugAdapterDescriptorFactory: (type, f) => { log.providers.debugAdapter = f; return disposable; },
+      startDebugging: (folder, cfg) => { log.debugging = cfg; return Promise.resolve(true); },
+    },
     languages: {
       createDiagnosticCollection: () => ({ set: (uri, ds) => log.sets.set(uri, ds), delete: (uri) => log.sets.delete(uri), dispose() {} }),
       registerCompletionItemProvider: () => disposable,
@@ -67,6 +76,8 @@ function scenario({ docs = [], active = null, config = {} } = {}) {
     workspace: {
       textDocuments: docs,
       getConfiguration: (section) => ({ get: (key) => config[`${section}.${key}`] }),
+      getWorkspaceFolder: () => undefined,
+      onDidChangeConfiguration: ev('config'),
       onDidOpenTextDocument: ev('open'), onDidChangeTextDocument: ev('change'),
       onDidSaveTextDocument: ev('save'), onDidCloseTextDocument: ev('close'),
     },
@@ -96,6 +107,7 @@ function scenario({ docs = [], active = null, config = {} } = {}) {
   return log;
 }
 const doc = (uri, text, languageId = 'telkom-pseudocode') => ({ uri, languageId, getText: () => text, positionAt: (o) => o });
+const uriOf = (path) => ({ scheme: 'file', fsPath: path, toString: () => 'file://' + path });
 const prog = (algo, kamus = '  n : integer') => `program t\nkamus\n${kamus}\nalgoritma\n${algo}\nendprogram`;
 
 // Format Document: one edit with the formatted text, none when it is formatted already
@@ -229,6 +241,64 @@ const prog = (algo, kamus = '  n : integer') => `program t\nkamus\n${kamus}\nalg
   log.run(); log.term().pty.open();
   ok(await until(() => plain(log.term().screen).includes('Runtime error')) && plain(log.term().screen).includes('after 50 steps') && plain(log.term().screen).includes('telkomPseudocode.maxSteps setting'), 'maxSteps setting limits the run', JSON.stringify(log.term().screen));
   log.term().pty.close();
+}
+
+// the language: VS Code's own, or the setting, which applies at once
+{
+  const p = doc('p', prog('  n = "satu"'));
+  const config = { 'telkomPseudocode.language': 'auto' };
+  const log = scenario({ docs: [p], active: p, config, language: 'id' });
+  ok(log.sets.get('p')[0].message.startsWith('Tipe tidak cocok'), 'problems follow the display language', log.sets.get('p')[0].message);
+  config['telkomPseudocode.language'] = 'en';
+  log.handlers.config({ affectsConfiguration: () => true });
+  ok(log.sets.get('p')[0].message.startsWith('Type mismatch'), 'the language setting refreshes the problems', log.sets.get('p')[0].message);
+}
+// the debugger: F5 without a launch.json, the same terminal, variables, and the terminal closing
+{
+  const p = doc(uriOf('/x/p.pseudo'), prog('  input(n)\n  output(n * 2)\n  n = 5'));
+  const log = scenario({ docs: [p], active: p });
+  const cfg = log.providers.debugConfig.resolveDebugConfiguration(undefined, {});
+  ok(cfg.type === 'telkom-pseudocode' && cfg.program === '/x/p.pseudo' && cfg.stopOnEntry === true, 'F5 debugs the open file', JSON.stringify(cfg));
+  const own = { type: 'telkom-pseudocode', request: 'launch', name: 'mine', program: 'a' };
+  const got = log.providers.debugConfig.resolveDebugConfiguration(undefined, own);
+  ok(Object.keys(own).every(k => got[k] === own[k]) && got.internalConsoleOptions === 'neverOpen', 'a launch.json entry is used as written; the Debug Console stays away from the terminal', JSON.stringify(got));
+  log.commands['telkomPseudocode.debugFile']();
+  ok(log.debugging && log.debugging.program === '/x/p.pseudo', 'Debug File starts the debugger');
+
+  const start = () => {
+    const adapter = log.providers.debugAdapter.createDebugAdapterDescriptor().implementation;
+    const seen = [];
+    adapter.onDidSendMessage((msg) => seen.push(msg));
+    let seq = 0;
+    const ask = async (command, args) => { const n = ++seq; adapter.handleMessage({ type: 'request', seq: n, command, arguments: args }); await until(() => seen.some(m => m.request_seq === n)); return seen.find(m => m.request_seq === n); };
+    const event = (name) => until(() => seen.some(m => m.event === name));
+    return { adapter, seen, ask, event };
+  };
+  let s = start();
+  await s.ask('initialize', {});
+  const launched = s.ask('launch', cfg);
+  await s.event('initialized');
+  await s.ask('configurationDone');
+  await until(() => log.term());
+  log.term().pty.open();
+  await launched;
+  ok(await s.event('stopped'), 'stops on the first instruction');
+  await s.ask('next');
+  ok(await until(() => plain(log.term().screen).includes('> ')), 'input() asks in the terminal', JSON.stringify(log.term().screen));
+  log.term().pty.handleInput('21\r');
+  ok(await until(() => s.seen.filter(m => m.event === 'stopped').length === 2), 'and the step ends after the line is typed');
+  await s.ask('continue');
+  ok(await s.event('terminated') && plain(log.term().screen).includes('42'), 'the program runs to its end', JSON.stringify(log.term().screen));
+
+  s = start();
+  const again = s.ask('launch', cfg);
+  await s.event('initialized');
+  await s.ask('configurationDone');
+  await again;
+  await s.event('stopped');
+  ok(log.terminals.length === 1, 'the debugger uses the terminal of Run File');
+  log.term().pty.close();
+  ok(await s.event('terminated'), 'closing the terminal ends the debugger');
 }
 
 if (fails) { console.error(`\n${fails} failure(s)`); process.exit(1); }

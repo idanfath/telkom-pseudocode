@@ -3,6 +3,7 @@
 .vscodeignore
 .gitignore
 extension.js
+debug-adapter.js
 language-configuration.json
 syntaxes/
 snippets/
