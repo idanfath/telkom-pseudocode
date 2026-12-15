@@ -8,6 +8,7 @@
 // None of them throw: any failure means "nothing here".
 'use strict';
 const { analyzeProgram } = require('./analyzer');
+const { m, kindName } = require('./messages');
 const T = require('./types');
 
 /**
@@ -74,18 +75,18 @@ function declaredType(sym, rawLines) {
 }
 function where(sym) {
   if (!sym.unit) return '';
-  return sym.unit.kind === 'program' ? 'global, declared in the program' : `local to ${sym.unit.kind} ${sym.unit.name}`;
+  return sym.unit.kind === 'program' ? m`global, declared in the program` : m`local to ${kindName(sym.unit.kind)} ${sym.unit.name}`;
 }
 /** @returns {{code: string, note: string}} */
 function describeSym(sym, rawLines) {
   switch (sym.kind) {
-    case 'var': return { code: `${sym.name} : ${declaredType(sym, rawLines)}`, note: `Variable, ${where(sym)}` };
-    case 'const': return { code: `constant ${sym.name} : ${declaredType(sym, rawLines)} = ${literal(sym.value)}`, note: `Constant, ${where(sym)}` };
-    case 'param': return { code: `${sym.unit.kind === 'procedure' ? sym.mode + ' ' : ''}${sym.name} : ${declaredType(sym, rawLines)}`, note: `Parameter of ${sym.unit.kind} ${sym.unit.name}` };
-    case 'loopvar': return { code: `${sym.name} : integer`, note: 'Loop variable that is not declared in kamus' };
-    case 'type': return { code: `type ${sym.name} : ${typeBody(sym, rawLines)}`, note: `Type, ${where(sym)}` };
-    case 'sub': return { code: signature(sym, rawLines), note: sym.unit.kind === 'function' ? 'Function' : 'Procedure' };
-    case 'program': return { code: `program ${sym.name}`, note: 'Program' };
+    case 'var': return { code: `${sym.name} : ${declaredType(sym, rawLines)}`, note: m`Variable, ${where(sym)}` };
+    case 'const': return { code: `constant ${sym.name} : ${declaredType(sym, rawLines)} = ${literal(sym.value)}`, note: m`Constant, ${where(sym)}` };
+    case 'param': return { code: `${sym.unit.kind === 'procedure' ? sym.mode + ' ' : ''}${sym.name} : ${declaredType(sym, rawLines)}`, note: m`Parameter of ${kindName(sym.unit.kind)} ${sym.unit.name}` };
+    case 'loopvar': return { code: `${sym.name} : integer`, note: m`Loop variable that is not declared in kamus` };
+    case 'type': return { code: `type ${sym.name} : ${typeBody(sym, rawLines)}`, note: m`Type, ${where(sym)}` };
+    case 'sub': return { code: signature(sym, rawLines), note: sym.unit.kind === 'function' ? m`Function` : m`Procedure` };
+    case 'program': return { code: `program ${sym.name}`, note: m`Program` };
   }
   return { code: sym.name, note: '' };
 }

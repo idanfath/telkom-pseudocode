@@ -4,6 +4,7 @@
 // is it written. Keywords, builtins, fields, strings and comments are never recorded.
 'use strict';
 const { analyzeProgram } = require('./analyzer');
+const { m } = require('./messages');
 const { RESERVED } = require('./lexer');
 
 const RESERVED_LOWER = new Set([...RESERVED].map(w => w.toLowerCase()));
@@ -31,8 +32,8 @@ function findRenameRanges(text, line, char) {
 
 /** null if `name` can replace an identifier, else the reason it can't */
 function isValidNewName(name) {
-  if (!/^[a-zA-Z_]\w*$/.test(name || '')) return 'Invalid name — use letters, digits and underscore, no leading digit.';
-  if (RESERVED_LOWER.has(name.toLowerCase())) return `'${name}' is a reserved word — choose another name.`;
+  if (!/^[a-zA-Z_]\w*$/.test(name || '')) return m`Invalid name — use letters, digits and underscore, no leading digit.`;
+  if (RESERVED_LOWER.has(name.toLowerCase())) return m`'${name}' is a reserved word — choose another name.`;
   return null;
 }
 

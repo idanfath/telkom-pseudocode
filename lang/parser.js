@@ -6,6 +6,7 @@
 // works in two levels: lines are classified and nested into units and blocks, and the
 // tokens of each line go through a recursive-descent expression/statement grammar.
 'use strict';
+const { m, kindName } = require('./messages');
 const { tokenize, UNIT_OPEN, UNIT_CLOSE, MODES, BASE_TYPES, BUILTIN_FUNCTIONS } = require('./lexer');
 
 /**
@@ -94,7 +95,7 @@ const isWord = (t) => !!t && (t.kind === 'ident' || t.kind === 'keyword' || t.ki
 const fail = (P, msg) => { throw new SyntaxErr(peek(P), msg, !peek(P)); };
 function expectKw(P, w, msg) { if (!isKw(peek(P), w)) fail(P, msg); return next(P); }
 function expectOp(P, o, msg) { if (!isOp(peek(P), o)) fail(P, msg); return next(P); }
-function end(P) { const t = peek(P); if (t) throw new SyntaxErr(t, `Unexpected '${t.badCase || t.text}'`); }
+function end(P) { const t = peek(P); if (t) throw new SyntaxErr(t, m`Unexpected '${t.badCase || t.text}'`); }
 /** span from a start token to the last token consumed */
 function spanFrom(P, startTok) {
   const last = P.toks[P.i - 1] || startTok;
@@ -152,24 +153,24 @@ function postfix(P) {
   for (;;) {
     const t = peek(P);
     if (isOp(t, '(')) {
-      if (e.k !== 'name' || e.paren) fail(P, "Unexpected '('");
+      if (e.k !== 'name' || e.paren) fail(P, m`Unexpected '('`);
       next(P);
       const args = argList(P);
-      const close = expectOp(P, ')', "Missing ')'");
+      const close = expectOp(P, ')', m`Missing ')'`);
       e = { k: 'call', name: e.name, nameSpan: e.span, args, span: { line: e.span.line, col: e.span.col, endCol: close.col + 1 } };
       continue;
     }
     if (isOp(t, '[')) {
       next(P);
       const index = expr(P);
-      const close = expectOp(P, ']', "Missing ']'");
+      const close = expectOp(P, ']', m`Missing ']'`);
       e = { k: 'index', base: e, index, span: { line: e.span.line, col: e.span.col, endCol: close.col + 1 } };
       continue;
     }
     if (isOp(t, '->') || isOp(t, '.')) {
       next(P);
       const f = peek(P);
-      if (!isWord(f)) fail(P, `Missing field name after '${t.text}'`);
+      if (!isWord(f)) fail(P, m`Missing field name after '${t.text}'`);
       next(P);
       f.asName = true;
       e = { k: 'field', base: e, name: f.badCase || f.text, nameSpan: tokSpan(f), arrow: t.text === '->', span: join(e.span, tokSpan(f)) };
@@ -189,7 +190,7 @@ function argList(P) {
 }
 function primary(P) {
   const t = peek(P);
-  if (!t) fail(P, 'Incomplete expression');
+  if (!t) fail(P, m`Incomplete expression`);
   const span = tokSpan(t);
   switch (t.kind) {
     case 'number': next(P); return { k: 'num', value: Number(t.text), real: !/^0[xX]/.test(t.text) && t.text.includes('.'), span };
@@ -201,7 +202,7 @@ function primary(P) {
       if (t.text === '(') {
         next(P);
         const e = expr(P);
-        const close = expectOp(P, ')', "Missing ')'");
+        const close = expectOp(P, ')', m`Missing ')'`);
         e.span = { line: t.line, col: t.col, endCol: close.line === t.line ? close.col + 1 : e.span.endCol };
         e.paren = true;
         return e;
@@ -209,33 +210,33 @@ function primary(P) {
       if (t.text === '&') {
         next(P);
         const id = peek(P);
-        if (!id || id.kind !== 'ident') fail(P, "'&' needs a variable name");
+        if (!id || id.kind !== 'ident') fail(P, m`'&' needs a variable name`);
         next(P);
         return { k: 'addr', operand: { k: 'name', name: id.text, span: tokSpan(id) }, span: join(span, tokSpan(id)) };
       }
       if (t.text === '*') { next(P); const operand = postfix(P); return { k: 'deref', operand, span: join(span, operand.span) }; }
   }
-  throw new SyntaxErr(t, `Unexpected '${t.badCase || t.text}'`);
+  throw new SyntaxErr(t, m`Unexpected '${t.badCase || t.text}'`);
 }
 
 // ---------- types ----------
 function parseType(P) {
   const t = peek(P);
-  if (!t) fail(P, 'Missing type');
+  if (!t) fail(P, m`Missing type`);
   if (isKw(t, 'array')) {
     next(P);
-    expectOp(P, '[', 'Array type needs bounds — use: array[lo..hi] of type');
+    expectOp(P, '[', m`Array type needs bounds — use: array[lo..hi] of type`);
     const lo = addExpr(P);
-    expectOp(P, '..', "Array bounds need '..' — use: array[lo..hi] of type");
+    expectOp(P, '..', m`Array bounds need '..' — use: array[lo..hi] of type`);
     const hi = addExpr(P);
-    expectOp(P, ']', "Missing ']' in array type");
-    expectKw(P, 'of', "Missing 'of' — use: array[lo..hi] of type");
+    expectOp(P, ']', m`Missing ']' in array type`);
+    expectKw(P, 'of', m`Missing 'of' — use: array[lo..hi] of type`);
     const elem = parseType(P);
     return { k: 'array', lo, hi, elem, span: spanFrom(P, t) };
   }
   if (isKw(t, 'pointer')) {
     next(P);
-    expectKw(P, 'to', "Missing 'to' — use: pointer to type");
+    expectKw(P, 'to', m`Missing 'to' — use: pointer to type`);
     const target = parseType(P);
     return { k: 'pointer', target, span: spanFrom(P, t) };
   }
@@ -244,15 +245,15 @@ function parseType(P) {
     if (t.text === 'integer' && isOp(peek(P), '[')) {
       next(P);
       const lo = addExpr(P);
-      expectOp(P, '..', "Subrange needs '..' — use: integer[lo..hi]");
+      expectOp(P, '..', m`Subrange needs '..' — use: integer[lo..hi]`);
       const hi = addExpr(P);
-      expectOp(P, ']', "Missing ']' in subrange");
+      expectOp(P, ']', m`Missing ']' in subrange`);
       return { k: 'subrange', lo, hi, span: spanFrom(P, t) };
     }
     return { k: 'name', name: t.text, span: tokSpan(t) };
   }
   if (t.kind === 'ident') { next(P); return { k: 'name', name: t.text, span: tokSpan(t) }; }
-  throw new SyntaxErr(t, `'${t.badCase || t.text}' is not a type`);
+  throw new SyntaxErr(t, m`'${t.badCase || t.text}' is not a type`);
 }
 
 // ---------- one statement line ----------
@@ -267,34 +268,34 @@ function parseLine(toks, report) {
     switch (kw) {
       case 'if':
         node = { k: 'if-head', cond: null }; next(P);
-        node.cond = expr(P); expectKw(P, 'then', "Missing 'then' after the if condition"); end(P); return node;
+        node.cond = expr(P); expectKw(P, 'then', m`Missing 'then' after the if condition`); end(P); return node;
       case 'else':
         next(P);
         if (isKw(peek(P), 'if')) {
           node = { k: 'elseif', cond: null }; next(P);
-          node.cond = expr(P); expectKw(P, 'then', "Missing 'then' after the else if condition");
+          node.cond = expr(P); expectKw(P, 'then', m`Missing 'then' after the else if condition`);
         } else if (isSep(peek(P), ':')) { node = { k: 'case-else' }; next(P); }
         else node = { k: 'else' };
         end(P); return node;
       case 'while':
         node = { k: 'while-head', cond: null }; next(P);
-        node.cond = expr(P); expectKw(P, 'do', "Missing 'do' after the while condition"); end(P); return node;
+        node.cond = expr(P); expectKw(P, 'do', m`Missing 'do' after the while condition`); end(P); return node;
       case 'case':
         node = { k: 'case-head', expr: null }; next(P);
-        node.expr = expr(P); expectKw(P, 'of', "Missing 'of' after the case expression"); end(P); return node;
+        node.expr = expr(P); expectKw(P, 'of', m`Missing 'of' after the case expression`); end(P); return node;
       case 'until':
         node = { k: 'until', cond: null }; next(P);
         node.cond = expr(P); end(P); return node;
       case 'for': {
         node = { k: 'for-head', name: null, nameSpan: null, from: null, to: null }; next(P);
         const v = peek(P);
-        if (!v || v.kind !== 'ident') fail(P, 'for needs a loop variable: for i = a to b do');
+        if (!v || v.kind !== 'ident') fail(P, m`for needs a loop variable: for i = a to b do`);
         next(P); node.name = v.text; node.nameSpan = tokSpan(v);
-        expectOp(P, '=', "Missing '=' after the loop variable");
+        expectOp(P, '=', m`Missing '=' after the loop variable`);
         node.from = expr(P);
-        expectKw(P, 'to', "Missing 'to' in for loop");
+        expectKw(P, 'to', m`Missing 'to' in for loop`);
         node.to = expr(P);
-        expectKw(P, 'do', "Missing 'do' after the for range");
+        expectKw(P, 'do', m`Missing 'do' after the for range`);
         end(P); return node;
       }
       case 'repeat': node = { k: 'repeat-head' }; next(P); end(P); return node;
@@ -306,11 +307,11 @@ function parseLine(toks, report) {
         end(P); return node;
       case 'input': case 'output': case 'allocate': case 'deallocate':
         node = { k: kw, args: [], span: tokSpan(t0) }; next(P);
-        expectOp(P, '(', `Missing '(' after ${kw}`);
+        expectOp(P, '(', m`Missing '(' after ${kw}`);
         node.args = argList(P);
-        expectOp(P, ')', "Missing ')'");
-        if (kw === 'input' && !node.args.length) throw new SyntaxErr(t0, 'input needs at least one variable');
-        if ((kw === 'allocate' || kw === 'deallocate') && node.args.length !== 1) throw new SyntaxErr(t0, `${kw} takes exactly one pointer`);
+        expectOp(P, ')', m`Missing ')'`);
+        if (kw === 'input' && !node.args.length) throw new SyntaxErr(t0, m`input needs at least one variable`);
+        if ((kw === 'allocate' || kw === 'deallocate') && node.args.length !== 1) throw new SyntaxErr(t0, m`${kw} takes exactly one pointer`);
         end(P); return node;
     }
     // case label: 1:   'a', 'b':
@@ -318,15 +319,15 @@ function parseLine(toks, report) {
       node = { k: 'label', labels: [] };
       node.labels.push(expr(P));
       while (isSep(peek(P), ',')) { next(P); node.labels.push(expr(P)); }
-      if (!isSep(peek(P), ':')) fail(P, "Missing ':' after case label");
+      if (!isSep(peek(P), ':')) fail(P, m`Missing ':' after case label`);
       next(P); end(P); return node;
     }
-    if (declShape(toks) || kw === 'constant' || kw === 'type') throw new SyntaxErr(t0, 'Declaration inside algoritma — move it up into kamus');
+    if (declShape(toks) || kw === 'constant' || kw === 'type') throw new SyntaxErr(t0, m`Declaration inside algoritma — move it up into kamus`);
     // assignment or call
     const target = postfix(P);
     if (isOp(peek(P), '=')) { next(P); const value = expr(P); end(P); return { k: 'assign', target, value }; }
     if (target.k === 'call' && !target.paren && !peek(P)) return { k: 'call', call: target };
-    throw new SyntaxErr(t0, "Not a statement — expected an assignment 'x = ...' or a call");
+    throw new SyntaxErr(t0, m`Not a statement — expected an assignment 'x = ...' or a call`);
   } catch (e) {
     if (!(e instanceof SyntaxErr)) throw e;
     report(toks, e);
@@ -385,22 +386,22 @@ function parse(text) {
   if (unclosedComment) {
     let open = null;
     for (const toks of lines) for (const t of toks) if (t.kind === 'comment' && t.text.startsWith('{') && !t.text.endsWith('}')) open = t;
-    if (open) tokErr(open, "Unclosed '{' comment");
+    if (open) tokErr(open, m`Unclosed '{' comment`);
   }
   for (const toks of lines) for (const t of toks) {
     if (t.kind !== 'error') continue;
-    if (t.text.startsWith('"')) tokErr(t, 'Unclosed string literal');
-    else if (t.text === '}') tokErr(t, "Stray '}' outside comment");
-    else if (t.text === "'") tokErr(t, "Bad char literal — a char is one character in single quotes: 'a'");
-    else if (t.text === '^') tokErr(t, "There is no '^' operator — multiply in a loop or use recursion");
-    else tokErr(t, `Unexpected character '${t.text}'`);
+    if (t.text.startsWith('"')) tokErr(t, m`Unclosed string literal`);
+    else if (t.text === '}') tokErr(t, m`Stray '}' outside comment`);
+    else if (t.text === "'") tokErr(t, m`Bad char literal — a char is one character in single quotes: 'a'`);
+    else if (t.text === '^') tokErr(t, m`There is no '^' operator — multiply in a loop or use recursion`);
+    else tokErr(t, m`Unexpected character '${t.text}'`);
   }
   // --- blank-line rule: program / kamus / algoritma / end* form one unbroken block ---
   rawLines.forEach((raw, n) => {
     if (!/^\s*$/.test(raw)) return;
     const prev = rawLines[n - 1] || '', nextRaw = rawLines[n + 1] || '';
-    if (BLANK_BEFORE.test(nextRaw)) lineErr(n + 1, `Blank line before '${nextRaw.trim().split(/\s/)[0]}'`);
-    if (BLANK_AFTER.test(prev)) diags.push(err(n, 0, 1, `Blank line after '${prev.trim().split(/\s/)[0]}' breaks structural block`));
+    if (BLANK_BEFORE.test(nextRaw)) lineErr(n + 1, m`Blank line before '${nextRaw.trim().split(/\s/)[0]}'`);
+    if (BLANK_AFTER.test(prev)) diags.push(err(n, 0, 1, m`Blank line after '${prev.trim().split(/\s/)[0]}' breaks structural block`));
   });
 
   // a name where one is expected; a reserved word is accepted (and reported) so parsing can go on
@@ -409,7 +410,7 @@ function parse(text) {
     if (!isWord(t)) return null;
     next(P);
     if (t.kind !== 'ident' || BUILTIN_FUNCTIONS.includes(t.text)) {
-      tokErr(t, `'${t.text}' is a reserved word — choose another ${what} name`);
+      tokErr(t, m`'${t.text}' is a reserved word — choose another ${what} name`);
       t.asName = true;
     }
     return t;
@@ -418,27 +419,27 @@ function parse(text) {
   // --- units ---
   function openUnit(kind, n, code) {
     const parent = top();
-    if (parent) lineErr(n, kind === 'program' ? `Nested unit: close '${parent.kind}' first` : 'Subprogram must be declared outside program block');
+    if (parent) lineErr(n, kind === 'program' ? m`Nested unit: close '${parent.kind}' first` : m`Subprogram must be declared outside program block`);
     /** @type {any} */
     const u = {
       kind, name: '?', nameSpan: null, startLine: n, endLine: n, closed: false, params: [], badParams: false, retType: null,
       kamusLine: null, algoLine: null, decls: [], body: [], prototypes: [], phase: 'header', frames: [],
     };
-    const usage = kind === 'function' ? 'function name(a: type) -> type' : 'procedure name(in a: type)';
+    const usage = kind === 'function' ? m`function name(a: type) -> type` : m`procedure name(in a: type)`;
     const P = { toks: code, i: 1 };
     try {
-      const nt = nameTok(P, kind);
-      if (!nt) fail(P, kind === 'program' ? 'Program needs a name' : `Bad ${kind} header — use: ${usage}`);
+      const nt = nameTok(P, kindName(kind));
+      if (!nt) fail(P, kind === 'program' ? m`Program needs a name` : m`Bad ${kindName(kind)} header — use: ${usage}`);
       u.name = nt.badCase || nt.text;
       u.nameSpan = tokSpan(nt);
       if (kind !== 'program') {
-        expectOp(P, '(', `Bad ${kind} header — use: ${usage}`);
+        expectOp(P, '(', m`Bad ${kindName(kind)} header — use: ${usage}`);
         parseParams(P, u);
         if (kind === 'function') {
-          if (!isOp(peek(P), '->')) fail(P, 'Function needs return type (-> TYPE)');
+          if (!isOp(peek(P), '->')) fail(P, m`Function needs return type (-> TYPE)`);
           next(P);
           u.retType = parseType(P);
-        } else if (isOp(peek(P), '->')) fail(P, 'Procedures have no return type — use a function, or an out parameter');
+        } else if (isOp(peek(P), '->')) fail(P, m`Procedures have no return type — use a function, or an out parameter`);
       }
       end(P);
     } catch (e) {
@@ -456,22 +457,22 @@ function parse(text) {
         const pending = [];
         let mode = null;
         for (;;) {
-          const m = peek(P);
-          if (m && m.kind === 'keyword' && MODES.includes(m.text)) { mode = m.text; next(P); }
-          const nt = nameTok(P, 'parameter');
-          if (!nt) fail(P, 'Bad parameter — use: (in a, b: integer, in/out c: real)');
+          const t = peek(P);
+          if (t && t.kind === 'keyword' && MODES.includes(t.text)) { mode = t.text; next(P); }
+          const nt = nameTok(P, m`parameter`);
+          if (!nt) fail(P, m`Bad parameter — use: (in a, b: integer, in/out c: real)`);
           pending.push({ name: nt.badCase || nt.text, span: tokSpan(nt), mode });
           if (isSep(peek(P), ',')) { next(P); continue; }
           break;
         }
-        if (!isSep(peek(P), ':')) fail(P, "Parameter needs a type — use 'name: type'");
+        if (!isSep(peek(P), ':')) fail(P, m`Parameter needs a type — use 'name: type'`);
         next(P);
         const type = parseType(P);
         for (const p of pending) u.params.push({ ...p, type });
         if (isSep(peek(P), ',')) { next(P); continue; }
         break;
       }
-      expectOp(P, ')', "Missing ')' after the parameters");
+      expectOp(P, ')', m`Missing ')' after the parameters`);
     } catch (e) {
       u.badParams = true;
       throw e;
@@ -480,22 +481,22 @@ function parse(text) {
   function drainFrames(u, closer) {
     while (u.frames.length) {
       const f = u.frames.pop();
-      lineErr(f.line, closer ? `Unclosed '${f.kind}' (reached '${closer}')` : `Unclosed '${f.kind}'`);
+      lineErr(f.line, closer ? m`Unclosed '${f.kind}' (reached '${closer}')` : m`Unclosed '${f.kind}'`);
     }
   }
   function closeUnit(n, code) {
     const closer = code[0].text;
-    if (!stack.length) { lineErr(n, `Stray '${closer}' with no open unit`); return; }
+    if (!stack.length) { lineErr(n, m`Stray '${closer}' with no open unit`); return; }
     let idx = stack.length - 1;
     while (idx >= 0 && 'end' + stack[idx].kind !== closer) idx--;
     if (idx < 0) {
       const u = top();
-      lineErr(n, `'${closer}' does not match '${u.kind} ${u.name}' — use 'end${u.kind}'`);
+      lineErr(n, m`'${closer}' does not match '${u.kind} ${u.name}' — use 'end${u.kind}'`);
       idx = stack.length - 1;
     }
     while (stack.length - 1 > idx) {
       const inner = stack.pop();
-      lineErr(inner.startLine, `Unclosed '${inner.kind} ${inner.name}' (reached '${closer}')`);
+      lineErr(inner.startLine, m`Unclosed '${inner.kind} ${inner.name}' (reached '${closer}')`);
       drainFrames(inner, closer);
       inner.endLine = n - 1;
     }
@@ -503,19 +504,19 @@ function parse(text) {
     drainFrames(u, closer);
     u.endLine = n;
     u.closed = true;
-    if (code.length > 1) tokErr(code[1], `Unexpected '${code[1].badCase || code[1].text}'`);
+    if (code.length > 1) tokErr(code[1], m`Unexpected '${code[1].badCase || code[1].text}'`);
   }
   function marker(u, n, code, which) {
     if (which === 'kamus') {
-      if (u.kamusLine !== null) lineErr(n, "Duplicate 'kamus' in unit");
-      else if (u.phase === 'algo') lineErr(n, `'${code[0].text}' must come before 'algoritma'`);
+      if (u.kamusLine !== null) lineErr(n, m`Duplicate 'kamus' in unit`);
+      else if (u.phase === 'algo') lineErr(n, m`'${code[0].text}' must come before 'algoritma'`);
       else { u.kamusLine = n; u.phase = 'kamus'; }
     } else {
-      if (u.algoLine !== null) lineErr(n, "Duplicate 'algoritma' in unit");
+      if (u.algoLine !== null) lineErr(n, m`Duplicate 'algoritma' in unit`);
       else u.algoLine = n;
       u.phase = 'algo';
     }
-    if (code.length > 1) tokErr(code[1], `Unexpected '${code[1].badCase || code[1].text}'`);
+    if (code.length > 1) tokErr(code[1], m`Unexpected '${code[1].badCase || code[1].text}'`);
   }
 
   // --- kamus ---
@@ -532,16 +533,16 @@ function parse(text) {
       return;
     }
     if (kw && STATEMENT_START.has(kw)) {
-      lineErr(n, "Statement inside kamus — add 'algoritma' before the instructions");
+      lineErr(n, m`Statement inside kamus — add 'algoritma' before the instructions`);
       u.phase = 'algo';
       stmtLine(u, n, code);
-    } else if (code.some(t => t.kind === 'op' && (t.text === '=' || t.text === '<-'))) lineErr(n, 'Assignment inside kamus — move below algoritma');
-    else lineErr(n, `Not a declaration: '${rawLines[n].trim().slice(0, 30)}'`);
+    } else if (code.some(t => t.kind === 'op' && (t.text === '=' || t.text === '<-'))) lineErr(n, m`Assignment inside kamus — move below algoritma`);
+    else lineErr(n, m`Not a declaration: '${rawLines[n].trim().slice(0, 30)}'`);
   }
   function varDecl(u, n, P) {
     const names = [];
     for (;;) {
-      names.push(nameTok(P, 'variable'));
+      names.push(nameTok(P, m`variable`));
       if (isSep(peek(P), ',')) { next(P); continue; }
       break;
     }
@@ -552,35 +553,35 @@ function parse(text) {
     for (const nt of names) u.decls.push({ kind: 'var', name: nt.badCase || nt.text, span: tokSpan(nt), type, line: n });
   }
   function constDecl(u, n, P) {
-    const usage = 'Bad constant — use: constant NAME : type = value';
+    const usage = m`Bad constant — use: constant NAME : type = value`;
     next(P);
-    const nt = nameTok(P, 'constant');
+    const nt = nameTok(P, m`constant`);
     if (!nt) fail(P, usage);
     const d = { kind: 'const', name: nt.badCase || nt.text, span: tokSpan(nt), type: { k: 'bad', span: tokSpan(nt) }, init: null, line: n };
     u.decls.push(d);
     if (!isSep(peek(P), ':')) fail(P, usage);
     next(P);
     d.type = parseType(P);
-    expectOp(P, '=', 'Constant needs a value — use: constant NAME : type = value');
+    expectOp(P, '=', m`Constant needs a value — use: constant NAME : type = value`);
     d.init = expr(P);
     end(P);
   }
   function typeDecl(u, n, P) {
     next(P);
-    const nt = nameTok(P, 'type');
-    if (!nt) fail(P, 'Bad type declaration — use: type Name : ...');
+    const nt = nameTok(P, m`type`);
+    if (!nt) fail(P, m`Bad type declaration — use: type Name : ...`);
     const name = nt.badCase || nt.text, span = tokSpan(nt);
     let colon = false;
     if (isSep(peek(P), ':')) { next(P); colon = true; }
     if (isOp(peek(P), '<')) {
-      if (!colon) diags.push(err(n, span.col, span.endCol, `Struct 'type ${name}' needs ':' — use 'type ${name} : < ... >'`));
+      if (!colon) diags.push(err(n, span.col, span.endCol, m`Struct 'type ${name}' needs ':' — use 'type ${name} : < ... >'`));
       const lt = next(P);
       u.decls.push({ kind: 'type', name, span, type: { k: 'struct', fields: structFields(n, P, name), span: tokSpan(lt) }, line: n });
       return;
     }
     const d = { kind: 'type', name, span, type: { k: 'bad', span }, line: n };
     u.decls.push(d);
-    if (!colon) fail(P, `Type '${name}' needs ':' — use 'type ${name} : ...'`);
+    if (!colon) fail(P, m`Type '${name}' needs ':' — use 'type ${name} : ...'`);
     d.type = parseType(P);
     end(P);
   }
@@ -598,32 +599,32 @@ function parse(text) {
       toks.push(...code);
       closed = code.some(isGt);
     }
-    if (!closed) lineErr(n, `Unclosed struct 'type ${name}' — missing '>'`);
+    if (!closed) lineErr(n, m`Unclosed struct 'type ${name}' — missing '>'`);
     const gt = toks.findIndex(isGt);
     const F = { toks: gt === -1 ? toks : toks.slice(0, gt), i: 0 };
     const skipField = () => { while (peek(F) && !isSep(peek(F), ',')) next(F); if (peek(F)) next(F); };
     const fields = [];
     while (peek(F)) {
       const ft = next(F);
-      if (!isWord(ft)) { tokErr(ft, `Unexpected '${ft.text}' in struct — fields look like 'name : type'`); skipField(); continue; }
+      if (!isWord(ft)) { tokErr(ft, m`Unexpected '${ft.text}' in struct — fields look like 'name : type'`); skipField(); continue; }
       ft.asName = true;
       const fname = ft.badCase || ft.text;
-      if (!isSep(peek(F), ':')) { tokErr(ft, `Struct field '${fname}' needs ':' — use 'name : type'`); skipField(); continue; }
+      if (!isSep(peek(F), ':')) { tokErr(ft, m`Struct field '${fname}' needs ':' — use 'name : type'`); skipField(); continue; }
       next(F);
       let type = { k: 'bad', span: tokSpan(ft) };
       try { type = parseType(F); }
       catch (e) { if (!(e instanceof SyntaxErr)) throw e; report(F.toks, e); skipField(); fields.push({ name: fname, span: tokSpan(ft), type }); continue; }
       fields.push({ name: fname, span: tokSpan(ft), type });
       if (isSep(peek(F), ',')) { next(F); continue; }
-      if (peek(F)) tokErr(peek(F), "Missing ',' between struct fields");
+      if (peek(F)) tokErr(peek(F), m`Missing ',' between struct fields`);
     }
-    if (gt !== -1 && toks[gt + 1]) tokErr(toks[gt + 1], `Unexpected '${toks[gt + 1].text}'`);
+    if (gt !== -1 && toks[gt + 1]) tokErr(toks[gt + 1], m`Unexpected '${toks[gt + 1].text}'`);
     return fields;
   }
 
   // --- algoritma ---
   function stmtLine(u, n, code) {
-    for (const t of code) if (isOp(t, '<-')) diags.push(err(n, t.col, t.col + 2, "Uses '<-' — use '=' for assignment"));
+    for (const t of code) if (isOp(t, '<-')) diags.push(err(n, t.col, t.col + 2, m`Uses '<-' — use '=' for assignment`));
     const toks = code.map(t => (isOp(t, '<-') ? { ...t, text: '=' } : t)); // read it as the assignment it means
     place(u, parseLine(toks, report), n);
   }
@@ -632,23 +633,23 @@ function parse(text) {
     const frames = u.frames;
     const topF = () => frames[frames.length - 1];
     const find = (...kinds) => { for (let i = frames.length - 1; i >= 0; i--) if (kinds.includes(frames[i].kind)) return i; return -1; };
-    const popTo = (i) => { while (frames.length - 1 > i) { const f = frames.pop(); lineErr(f.line, `Unclosed '${f.kind}'`); } };
+    const popTo = (i) => { while (frames.length - 1 > i) { const f = frames.pop(); lineErr(f.line, m`Unclosed '${f.kind}'`); } };
     const append = (stmt) => {
       stmt.line = n;
       const f = topF();
       if (!f) u.body.push(stmt);
       else if (f.body) f.body.push(stmt);
-      else lineErr(n, "Expected a case label first, like '1:'");
+      else lineErr(n, m`Expected a case label first, like '1:'`);
     };
     const open = (kind, stmt, body) => { append(stmt); frames.push({ kind, node: stmt, body, line: n }); };
     const close = (kind, word) => {
       const i = find(kind);
-      if (i < 0) { lineErr(n, `Stray '${word}' with no open '${kind}'`); return null; }
+      if (i < 0) { lineErr(n, m`Stray '${word}' with no open '${kind}'`); return null; }
       popTo(i);
       return frames.pop();
     };
     const elseBody = (f) => {
-      if (f.node.else) lineErr(n, "Duplicate 'else'");
+      if (f.node.else) lineErr(n, m`Duplicate 'else'`);
       f.node.else = [];
       f.body = f.node.else;
     };
@@ -656,10 +657,10 @@ function parse(text) {
       case 'if-head': { const s = { k: 'if', branches: [{ cond: node.cond, body: [], line: n, error: node.error }], else: null }; open('if', s, s.branches[0].body); break; }
       case 'elseif': {
         const i = find('if');
-        if (i < 0) { lineErr(n, "'else if' outside 'if'"); break; }
+        if (i < 0) { lineErr(n, m`'else if' outside 'if'`); break; }
         popTo(i);
         const f = topF();
-        if (f.node.else) lineErr(n, "'else if' after 'else'");
+        if (f.node.else) lineErr(n, m`'else if' after 'else'`);
         const br = { cond: node.cond, body: [], line: n, error: node.error };
         f.node.branches.push(br);
         f.body = br.body;
@@ -667,25 +668,25 @@ function parse(text) {
       }
       case 'else': {
         const i = find('if', 'case');
-        if (i < 0) { lineErr(n, "'else' outside 'if'/'case'"); break; }
+        if (i < 0) { lineErr(n, m`'else' outside 'if'/'case'`); break; }
         popTo(i);
-        if (topF().kind === 'case') lineErr(n, "In a case, write 'else:' (with a colon)");
+        if (topF().kind === 'case') lineErr(n, m`In a case, write 'else:' (with a colon)`);
         elseBody(topF());
         break;
       }
       case 'case-else': {
         const i = find('case');
-        if (i < 0) { lineErr(n, "'else:' outside 'case'"); break; }
+        if (i < 0) { lineErr(n, m`'else:' outside 'case'`); break; }
         popTo(i);
         elseBody(topF());
         break;
       }
       case 'label': {
         const i = find('case');
-        if (i < 0) { lineErr(n, "Case label outside 'case'"); break; }
+        if (i < 0) { lineErr(n, m`Case label outside 'case'`); break; }
         popTo(i);
         const f = topF();
-        if (f.node.else) lineErr(n, "Case label after 'else:'");
+        if (f.node.else) lineErr(n, m`Case label after 'else:'`);
         const br = { labels: node.labels, body: [], line: n, error: node.error };
         f.node.branches.push(br);
         f.body = br.body;
@@ -718,22 +719,22 @@ function parse(text) {
       continue;
     }
     if (kw && UNIT_CLOSE.includes(kw)) { closeUnit(n, code); continue; }
-    if (!u) { lineErr(n, 'Statement outside any program/function/procedure'); continue; }
+    if (!u) { lineErr(n, m`Statement outside any program/function/procedure`); continue; }
     if (kw === 'kamus' || kw === 'dictionary') { marker(u, n, code, 'kamus'); continue; }
     if (kw === 'algoritma' || kw === 'algorithm') { marker(u, n, code, 'algoritma'); continue; }
     if (u.phase === 'kamus') declLine(u, n, code);
     else if (u.phase === 'algo') stmtLine(u, n, code);
-    else if (declShape(code) || kw === 'constant' || kw === 'type') { lineErr(n, "Declaration outside kamus — add 'kamus' above it"); declLine(u, n, code); }
-    else { lineErr(n, 'Executable statement outside algoritma — add kamus/algoritma markers'); stmtLine(u, n, code); }
+    else if (declShape(code) || kw === 'constant' || kw === 'type') { lineErr(n, m`Declaration outside kamus — add 'kamus' above it`); declLine(u, n, code); }
+    else { lineErr(n, m`Executable statement outside algoritma — add kamus/algoritma markers`); stmtLine(u, n, code); }
   }
   while (stack.length) {
     const u = stack.pop();
-    lineErr(u.startLine, `Unclosed '${u.kind} ${u.name}'`);
+    lineErr(u.startLine, m`Unclosed '${u.kind} ${u.name}'`);
     drainFrames(u, null);
     u.endLine = rawLines.length - 1;
   }
   for (const toks of lines) for (const t of toks) {
-    if (t.badCase && !t.asName) tokErr(t, `Keywords are lowercase — write '${t.text}', not '${t.badCase}'`);
+    if (t.badCase && !t.asName) tokErr(t, m`Keywords are lowercase — write '${t.text}', not '${t.badCase}'`);
   }
   for (const u of units) { delete u.frames; delete u.phase; }
   return { units, diags, lines, rawLines };

@@ -104,6 +104,15 @@ const debugRun = (text, debug, plan) => new Promise((resolve) => {
   ok(pauses.length === 2 && out.length === 5, 'breakpoints can be cleared while paused', `${pauses.length} pauses, ${out.length} lines`);
 }
 {
+  // pause an endless loop from outside
+  const endless = lines('program t', 'kamus', '  i : integer', 'algoritma', '  i = 0', '  while true do', '    i = 1 - i', '  endwhile', 'endprogram');
+  const at = await new Promise((resolve) => {
+    const ctl = startRun(endless, { onOutput() {}, onNeedInput() {}, onPause: (p) => { ctl.pause(); resolve(p.line); ctl.kill(); }, onDone() {} }, { maxSteps: Infinity, debug: {} });
+    setTimeout(() => ctl.pause(), 100);
+  });
+  ok(at === 5 || at === 6, 'a running program can be paused', String(at));
+}
+{
   // stop while paused
   const r = await new Promise((resolve) => {
     const ctl = startRun(prog, { onOutput() {}, onNeedInput() {}, onPause: () => ctl.kill(), onDone: resolve }, { debug: { pauseAtStart: true } });

@@ -6,17 +6,19 @@
 const { analyzeProgram } = require('./analyzer');
 const { parseExprTokens, tokLen } = require('./parser');
 const { BASE_TYPES } = require('./lexer');
+const { m } = require('./messages');
 const T = require('./types');
 
-const BUILTINS = [
-  { label: 'input', insert: 'input(${1:a})', detail: 'input(a, ...)', doc: 'Read space-separated values into variables.' },
-  { label: 'output', insert: 'output(${1:x})', detail: 'output(a, ...)', doc: 'Print space-separated values.' },
-  { label: 'allocate', insert: 'allocate(${1:p})', detail: 'allocate(p)', doc: 'Allocate a heap node for a pointer variable.' },
-  { label: 'deallocate', insert: 'deallocate(${1:p})', detail: 'deallocate(p)', doc: 'Free a heap node.' },
-  { label: 'len', insert: 'len(${1:s})', detail: 'len(s: string) -> integer', doc: 'String length.' },
+// functions, as the language can change while the library is loaded
+const builtins = () => [
+  { label: 'input', insert: 'input(${1:a})', detail: 'input(a, ...)', doc: m`Read space-separated values into variables.` },
+  { label: 'output', insert: 'output(${1:x})', detail: 'output(a, ...)', doc: m`Print space-separated values.` },
+  { label: 'allocate', insert: 'allocate(${1:p})', detail: 'allocate(p)', doc: m`Allocate a heap node for a pointer variable.` },
+  { label: 'deallocate', insert: 'deallocate(${1:p})', detail: 'deallocate(p)', doc: m`Free a heap node.` },
+  { label: 'len', insert: 'len(${1:s})', detail: 'len(s: string) -> integer', doc: m`String length.` },
 ];
 const KEYWORD_LABELS = ['if', 'then', 'else', 'endif', 'case', 'of', 'endcase', 'for', 'to', 'do', 'endfor', 'while', 'endwhile', 'repeat', 'until', 'return'];
-const ALGO_ITEM = { label: 'algoritma', kind: 'keyword', detail: 'algoritma … end', doc: 'Start of the instructions.', sort: '4_algoritma' };
+const algoItem = () => ({ label: 'algoritma', kind: 'keyword', detail: 'algoritma … end', doc: m`Start of the instructions.`, sort: '4_algoritma' });
 
 const isOp = (t, o) => !!t && t.kind === 'op' && t.text === o;
 const isWord = (t) => !!t && (t.kind === 'ident' || t.kind === 'keyword' || t.kind === 'constant');
@@ -98,28 +100,28 @@ function unitAt(units, line) {
 
 function topItems() {
   return [
-    { label: 'program', kind: 'keyword', detail: 'program NAME … endprogram', doc: 'New program unit.', sort: '4_program' },
-    { label: 'function', kind: 'keyword', detail: 'function NAME(params) -> TYPE', doc: 'New function subprogram.', sort: '4_function' },
-    { label: 'procedure', kind: 'keyword', detail: 'procedure NAME(params)', doc: 'New procedure subprogram.', sort: '4_procedure' },
+    { label: 'program', kind: 'keyword', detail: 'program NAME … endprogram', doc: m`New program unit.`, sort: '4_program' },
+    { label: 'function', kind: 'keyword', detail: 'function NAME(params) -> TYPE', doc: m`New function subprogram.`, sort: '4_function' },
+    { label: 'procedure', kind: 'keyword', detail: 'procedure NAME(params)', doc: m`New procedure subprogram.`, sort: '4_procedure' },
   ];
 }
 
 function headerItems(unit) {
-  const items = [{ label: 'kamus', kind: 'keyword', detail: 'kamus … algoritma', doc: 'Declare variables here, then write algoritma.', sort: '4_kamus' }];
-  if (unit.kind !== 'program') items.push(ALGO_ITEM); // kamus is optional in subprograms
+  const items = [{ label: 'kamus', kind: 'keyword', detail: 'kamus … algoritma', doc: m`Declare variables here, then write algoritma.`, sort: '4_kamus' }];
+  if (unit.kind !== 'program') items.push(algoItem()); // kamus is optional in subprograms
   return items;
 }
 
 function declItems(model) {
   const src = (span) => (model.ast.rawLines[span.line] || '').slice(span.col, span.endCol);
-  const items = BASE_TYPES.map(b => ({ label: b, kind: 'type', detail: 'base type', sort: '4_' + b }));
-  items.push({ label: 'array', kind: 'type', detail: 'array[lo..hi] of T', doc: 'Array declaration.', insert: 'array[0..${1:MAX}-1] of ${2:integer}', isSnippet: true, sort: '4_array' });
-  items.push({ label: 'pointer', kind: 'type', detail: 'pointer to T', doc: 'Pointer declaration.', insert: 'pointer to ${1:Type}', isSnippet: true, sort: '4_pointer' });
+  const items = BASE_TYPES.map(b => ({ label: b, kind: 'type', detail: m`base type`, sort: '4_' + b }));
+  items.push({ label: 'array', kind: 'type', detail: 'array[lo..hi] of T', doc: m`Array declaration.`, insert: 'array[0..${1:MAX}-1] of ${2:integer}', isSnippet: true, sort: '4_array' });
+  items.push({ label: 'pointer', kind: 'type', detail: 'pointer to T', doc: m`Pointer declaration.`, insert: 'pointer to ${1:Type}', isSnippet: true, sort: '4_pointer' });
   items.push({ label: 'constant', kind: 'keyword', detail: 'constant NAME : TYPE = value', sort: '4_constant' });
   items.push({ label: 'type', kind: 'keyword', detail: 'type NAME … (alias or struct)', sort: '4_type' });
-  items.push(ALGO_ITEM);
+  items.push(algoItem());
   for (const entry of model.typeTable.values())
-    items.push({ label: entry.name, kind: 'type', detail: entry.node.k === 'struct' ? 'struct' : `alias of ${src(entry.node.span)}`, sort: '4_' + entry.name });
+    items.push({ label: entry.name, kind: 'type', detail: entry.node.k === 'struct' ? 'struct' : m`alias of ${src(entry.node.span)}`, sort: '4_' + entry.name });
   return items;
 }
 
@@ -133,8 +135,8 @@ function bodyItems(model, unit) {
       if (seen.has(s.name)) continue;
       seen.add(s.name);
       const type = T.describe(s.type);
-      const detail = s.kind === 'param' ? `(${s.mode}) ${type}` : s.kind === 'loopvar' ? `loop var : ${type}`
-        : `${global ? 'global ' : ''}${s.kind === 'const' ? 'const ' : ''}${global || s.kind === 'const' ? ': ' : ''}${type}`;
+      const detail = s.kind === 'param' ? `(${s.mode}) ${type}` : s.kind === 'loopvar' ? m`loop var : ${type}`
+        : `${global ? m`global` + ' ' : ''}${s.kind === 'const' ? 'const ' : ''}${global || s.kind === 'const' ? ': ' : ''}${type}`;
       items.push({ label: s.name, kind: s.kind === 'const' ? 'const' : 'var', detail, sort: '0_' + s.name });
     }
   };
@@ -156,16 +158,16 @@ function bodyItems(model, unit) {
       label: sub.name,
       kind: u.kind === 'function' ? 'func' : 'proc',
       detail: (u.kind === 'function' ? '' : 'procedure ') + sig,
-      doc: `${u.kind === 'function' ? 'Function' : 'Procedure'} ${sub.name}${sig}`,
+      doc: `${u.kind === 'function' ? m`Function` : m`Procedure`} ${sub.name}${sig}`,
       insert: first.length ? `${sub.name}(${first.map((n, i) => `\${${i + 1}:${n}}`).join(', ')})` : `${sub.name}()`,
       isSnippet: first.length > 0,
       sort: '2_' + sub.name,
     });
   }
-  for (const b of BUILTINS) items.push({ label: b.label, kind: 'builtin', detail: b.detail, doc: b.doc, insert: b.insert, isSnippet: true, sort: '3_' + b.label });
-  for (const c of ['NIL', 'true', 'false']) items.push({ label: c, kind: 'const', detail: 'constant', sort: '4_' + c });
+  for (const b of builtins()) items.push({ label: b.label, kind: 'builtin', detail: b.detail, doc: b.doc, insert: b.insert, isSnippet: true, sort: '3_' + b.label });
+  for (const c of ['NIL', 'true', 'false']) items.push({ label: c, kind: 'const', detail: m`constant`, sort: '4_' + c });
   for (const kw of KEYWORD_LABELS)
-    items.push({ label: kw, kind: 'keyword', sort: '4_' + kw, doc: kw === 'return' ? 'return <expr> — in procedures, bare `return` exits early.' : undefined });
+    items.push({ label: kw, kind: 'keyword', sort: '4_' + kw, doc: kw === 'return' ? m`return <expr> — in procedures, bare \`return\` exits early.` : undefined });
   return items;
 }
 

@@ -8,11 +8,12 @@
 //                                                          line by line, input is asked for when needed
 'use strict';
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
+const { m } = require('./messages');
 const { serveRun, runOnceWith, startRunWith } = require('./run-protocol');
 
 const STACK_MB = 64;
 
-if (!isMainThread && workerData && workerData.telkomRun) serveRun(workerData, (m) => parentPort.postMessage(m));
+if (!isMainThread && workerData && workerData.telkomRun) serveRun(workerData, (message) => parentPort.postMessage(message));
 
 // A standalone build (bun build --compile) bundles this file as its own entry point, listed
 // after the CLI in scripts/build-bin.mjs. There __filename is the path on the machine that
@@ -25,8 +26,8 @@ const WORKER_FILE = IN_BUN_BINARY ? Bun.main.replace(/[^\\/]*$/, '') + 'lang/run
 function spawnNode(data, events) {
   const w = new Worker(WORKER_FILE, { workerData: { telkomRun: true, ...data }, resourceLimits: { stackSizeMb: STACK_MB } });
   w.on('message', events.message);
-  w.once('error', (e) => events.failure('Interpreter crash: ' + (e && e.message)));
-  w.once('exit', (code) => events.failure(`Runner stopped unexpectedly (exit ${code})`));
+  w.once('error', (e) => events.failure(m`Interpreter crash: ${e && e.message}`));
+  w.once('exit', (code) => events.failure(m`Runner stopped unexpectedly (exit ${code})`));
   return { terminate: () => { w.terminate(); } };
 }
 

@@ -4,12 +4,15 @@
 //   opts.ignoreStatic  run even when the checker found errors (tests)
 //   opts.onOutput      called with each output line as it is printed
 //   opts.readLine      called when input() needs another line; returns a string, or null at end of input
+//   opts.lang          'en' or 'id': the language of this run's messages (default: setLanguage()'s)
 //   opts.onStep        debugger hook, called before each step with {line, depth, snapshot}: the 0-based
 //                      line about to run, how many calls deep (0 = the program), and snapshot(), which
 //                      returns every call's variables (see snapshot below). It may block to pause the run.
-// Never throws: a runtime error comes back as {line, msg} with the output printed so far.
+// Never throws: a runtime error comes back as {line, msg, code?} (code 'step-limit': maxSteps was
+// reached) with the output printed so far.
 'use strict';
 const { analyzeProgram } = require('./analyzer');
+const { m, getLanguage, setLanguage } = require('./messages');
 const T = require('./types');
 
 const RECURSION_CAP = 1000;
@@ -17,7 +20,7 @@ const DEFAULT_STEP_CAP = 10000000; // about a second: a step is one statement, o
 const MAX_ARRAY = 1000000;
 
 class RTError extends Error {
-  constructor(line, msg) { super(msg); this.line = line; }
+  constructor(line, msg, code) { super(msg); this.line = line; this.code = code; }
 }
 
 /**
@@ -43,6 +46,8 @@ const V = {
   bool: (v) => ({ tag: 'bool', v }),
   str: (v) => ({ tag: 'str', v }),
 };
+// the places checkFits() names in its error
+const WHAT = { assign: () => m`assignment to`, argument: () => m`argument`, input: () => m`input`, return: () => m`return of` };
 const NILV = { tag: 'nil' };
 const TRUE = V.bool(true), FALSE = V.bool(false);
 const EMPTY = [];
@@ -53,7 +58,7 @@ const TAG_NAME = { int: 'integer', real: 'real', char: 'char', bool: 'boolean', 
 function int(line, v) {
   if (T.fitsInt(v)) return V.int(v);
   const shown = Number.isSafeInteger(v) ? ` (${v})` : ''; // past 2^53 the double is no longer the exact result
-  throw new RTError(line, `Integer overflow${shown}: integer holds ${T.INT_MIN}..${T.INT_MAX} — use real for bigger numbers`);
+  throw new RTError(line, m`Integer overflow${shown}: integer holds ${T.INT_MIN}..${T.INT_MAX} — use real for bigger numbers`);
 }
 const typeName = (v) => (v.tag === 'struct' ? v.type.name : TAG_NAME[v.tag]);
 function describeVal(v) {
@@ -70,14 +75,18 @@ function clone(v) {
 
 function runProgram(text, inputText = '', opts = {}) {
   const output = [];
+  const before = getLanguage();
+  if (opts.lang) setLanguage(opts.lang);
   try {
     const model = analyzeProgram(text);
     const statics = model.diags.filter(d => d.sev === 0);
     if (statics.length && !opts.ignoreStatic) return { output: [], error: null, staticErrors: statics, leaks: 0 };
     return execute(model, inputText, opts, output);
   } catch (e) {
-    if (e instanceof RTError) return { output, error: { line: e.line, msg: e.message }, staticErrors: null, leaks: 0 };
-    return { output, error: { line: 0, msg: 'Interpreter crash: ' + (e && e.message) }, staticErrors: null, leaks: 0 };
+    if (e instanceof RTError) return { output, error: { line: e.line, msg: e.message, ...(e.code && { code: e.code }) }, staticErrors: null, leaks: 0 };
+    return { output, error: { line: 0, msg: m`Interpreter crash: ${e && e.message}` }, staticErrors: null, leaks: 0 };
+  } finally {
+    setLanguage(before);
   }
 }
 
@@ -97,7 +106,7 @@ function execute(model, inputText, opts, output) {
   const onStep = typeof opts.onStep === 'function' ? opts.onStep : null;
   let lastStepLine = -1, lastStepDepth = -1;
   const tick = (line) => {
-    if (++steps > stepCap) throw new RTError(line, `Execution limit exceeded after ${stepCap} steps (possible infinite loop)`);
+    if (++steps > stepCap) throw new RTError(line, m`Execution limit exceeded after ${stepCap} steps (possible infinite loop)`, 'step-limit');
     if (!onStep) return;
     const depth = calls.length - 1;
     calls[depth].line = line;
@@ -117,7 +126,7 @@ function execute(model, inputText, opts, output) {
   function defaultVal(type, line) {
     if (type.k === 'array') {
       if (type.boundError) throw new RTError(type.boundError.line, type.boundError.msg);
-      if (type.hi - type.lo + 1 > MAX_ARRAY) throw new RTError(line, `Array too large (${type.hi - type.lo + 1} elements)`);
+      if (type.hi - type.lo + 1 > MAX_ARRAY) throw new RTError(line, m`Array too large (${type.hi - type.lo + 1} elements)`);
       const cells = [];
       for (let i = type.lo; i <= type.hi; i++) cells.push(newCell(type.elem, line));
       return { tag: 'arr', type, cells };
@@ -144,7 +153,7 @@ function execute(model, inputText, opts, output) {
       const sym = syms.get(d.name);
       if (d.dup || d.kind === 'type' || !sym) continue;
       if (d.kind === 'var') frame.set(d.name, { cell: newCell(sym.type, d.line), parents: EMPTY });
-      else if (!sym.value) throw new RTError(d.line, `Non-constant initializer for '${d.name}'`);
+      else if (!sym.value) throw new RTError(d.line, m`Non-constant initializer for '${d.name}'`);
       else frame.set(d.name, { cell: { type: sym.type, val: constVal(sym.value), assigned: true, isConst: true }, parents: EMPTY });
     }
     return frame;
@@ -156,12 +165,12 @@ function execute(model, inputText, opts, output) {
   };
   // The value must fit the declared type. Returns it, converted where the language allows (integer -> real).
   function checkFits(type, v, what, name, line) {
-    const bad = () => new RTError(line, `Type mismatch in ${what} '${name}' (expected ${T.describe(type)}, got ${describeVal(v)})`);
+    const bad = () => new RTError(line, m`Type mismatch in ${WHAT[what]()} '${name}' (expected ${T.describe(type)}, got ${describeVal(v)})`);
     switch (type.k) {
       case 'int': if (v.tag !== 'int') throw bad(); return v;
       case 'subrange':
         if (v.tag !== 'int') throw bad();
-        if (v.v < type.lo || v.v > type.hi) throw new RTError(line, `Value ${v.v} out of subrange [${type.lo}..${type.hi}] for '${name}'`);
+        if (v.v < type.lo || v.v > type.hi) throw new RTError(line, m`Value ${v.v} out of subrange [${type.lo}..${type.hi}] for '${name}'`);
         return v;
       case 'real': if (v.tag === 'int') return V.real(v.v); if (v.tag !== 'real') throw bad(); return v;
       case 'char': if (v.tag !== 'char') throw bad(); return v;
@@ -181,7 +190,7 @@ function execute(model, inputText, opts, output) {
   /** @returns {Ref} */
   function binding(e, env) {
     const b = env.get(e.name) || globals.get(e.name);
-    if (!b) throw new RTError(e.span.line, `Undeclared identifier '${e.name}'`);
+    if (!b) throw new RTError(e.span.line, m`Undeclared identifier '${e.name}'`);
     return b;
   }
   const refable = (e) => e.k === 'name' || e.k === 'index' || e.k === 'field' || e.k === 'deref';
@@ -191,14 +200,14 @@ function execute(model, inputText, opts, output) {
     let v, never = false;
     if (refable(e)) {
       const r = refOf(e, env);
-      if (r.strIndex !== undefined) throw new RTError(line, 'A character is not a pointer');
+      if (r.strIndex !== undefined) throw new RTError(line, m`A character is not a pointer`);
       v = r.cell.val;
       never = !r.cell.assigned;
     } else v = evalExpr(e, env);
     if (!v || v.tag === 'nil' || (v.tag === 'ptr' && !v.cell))
-      throw new RTError(line, never ? `NIL pointer dereference ('${src(e.span)}' was never assigned)` : 'NIL pointer dereference');
-    if (v.tag !== 'ptr') throw new RTError(line, `Cannot dereference ${typeName(v)}`);
-    if (v.cell.heap && v.cell.heap.freed) throw new RTError(line, 'Use after free');
+      throw new RTError(line, never ? m`NIL pointer dereference ('${src(e.span)}' was never assigned)` : m`NIL pointer dereference`);
+    if (v.tag !== 'ptr') throw new RTError(line, m`Cannot dereference ${typeName(v)}`);
+    if (v.cell.heap && v.cell.heap.freed) throw new RTError(line, m`Use after free`);
     return v.cell;
   }
   /** @returns {Ref} */
@@ -210,18 +219,18 @@ function execute(model, inputText, opts, output) {
         const b = refOf(e.base, env);
         const idx = evalExpr(e.index, env);
         const bv = b.cell.val;
-        if (b.strIndex !== undefined) throw new RTError(line, 'Cannot index a character');
-        if (!bv) throw new RTError(line, `Uninitialized variable '${src(e.base.span)}'`);
+        if (b.strIndex !== undefined) throw new RTError(line, m`Cannot index a character`);
+        if (!bv) throw new RTError(line, m`Uninitialized variable '${src(e.base.span)}'`);
         if (bv.tag === 'str') {
-          if (idx.tag !== 'int') throw new RTError(line, 'String index must be integer');
+          if (idx.tag !== 'int') throw new RTError(line, m`String index must be integer`);
           const len = [...bv.v].length;
-          if (idx.v < 0 || idx.v >= len) throw new RTError(line, `String index ${idx.v} out of bounds (len ${len})`);
+          if (idx.v < 0 || idx.v >= len) throw new RTError(line, m`String index ${idx.v} out of bounds (len ${len})`);
           return { cell: b.cell, parents: b.parents, strIndex: idx.v };
         }
-        if (bv.tag !== 'arr') throw new RTError(line, 'Cannot index non-array');
-        if (idx.tag !== 'int') throw new RTError(line, 'Array index must be integer');
+        if (bv.tag !== 'arr') throw new RTError(line, m`Cannot index non-array`);
+        if (idx.tag !== 'int') throw new RTError(line, m`Array index must be integer`);
         const { lo, hi } = bv.type;
-        if (idx.v < lo || idx.v > hi) throw new RTError(line, `Array index ${idx.v} out of bounds [${lo}..${hi}]`);
+        if (idx.v < lo || idx.v > hi) throw new RTError(line, m`Array index ${idx.v} out of bounds [${lo}..${hi}]`);
         return { cell: bv.cells[idx.v - lo], parents: [...b.parents, b.cell], index: idx.v };
       }
       case 'field': {
@@ -229,14 +238,14 @@ function execute(model, inputText, opts, output) {
         if (e.arrow) { owner = pointee(e.base, env); parents = [owner]; }
         else {
           const b = refOf(e.base, env);
-          if (b.strIndex !== undefined) throw new RTError(line, `Cannot access field '${e.name}' of non-struct`);
+          if (b.strIndex !== undefined) throw new RTError(line, m`Cannot access field '${e.name}' of non-struct`);
           owner = b.cell;
           parents = [...b.parents, b.cell];
         }
         const sv = owner.val;
-        if (!sv || sv.tag !== 'struct') throw new RTError(line, `Cannot access field '${e.name}' of non-struct`);
+        if (!sv || sv.tag !== 'struct') throw new RTError(line, m`Cannot access field '${e.name}' of non-struct`);
         const cell = sv.fields.get(e.name);
-        if (!cell) throw new RTError(line, `Unknown field '${e.name}'`);
+        if (!cell) throw new RTError(line, m`Unknown field '${e.name}'`);
         return { cell, parents };
       }
       case 'deref': return { cell: pointee(e.operand, env), parents: EMPTY };
@@ -257,52 +266,52 @@ function execute(model, inputText, opts, output) {
       case 'nil': return NILV;
       case 'name': {
         const b = binding(e, env);
-        if (!b.cell.assigned) throw new RTError(line, `Uninitialized variable '${e.name}'`);
+        if (!b.cell.assigned) throw new RTError(line, m`Uninitialized variable '${e.name}'`);
         return b.cell.val;
       }
       case 'index': case 'field': case 'deref': {
         const r = refOf(e, env);
         if (r.strIndex !== undefined) return V.char([...r.cell.val.v][r.strIndex]);
         if (!r.cell.assigned) {
-          throw new RTError(line, e.k === 'index' ? `Uninitialized array element [${r.index}]`
-            : e.k === 'field' ? `Uninitialized variable '${e.name}'` : `Uninitialized value at '${src(e.span)}'`);
+          throw new RTError(line, e.k === 'index' ? m`Uninitialized array element [${r.index}]`
+            : e.k === 'field' ? m`Uninitialized variable '${e.name}'` : m`Uninitialized value at '${src(e.span)}'`);
         }
         return r.cell.val;
       }
       case 'addr': {
         const b = binding(e.operand, env);
-        if (b.cell.isConst) throw new RTError(line, `Cannot take address of constant '${e.operand.name}'`);
+        if (b.cell.isConst) throw new RTError(line, m`Cannot take address of constant '${e.operand.name}'`);
         return { tag: 'ptr', cell: b.cell };
       }
       case 'unary': {
         if (e.op === '-' && e.operand.k === 'num' && !e.operand.real) return int(line, -e.operand.value); // -2147483648
         const v = evalExpr(e.operand, env);
-        if (e.op === 'not') { if (v.tag !== 'bool') throw new RTError(line, 'Non-boolean condition'); return v.v ? FALSE : TRUE; }
-        if (!isNum(v)) throw new RTError(line, `Type mismatch: cannot negate ${typeName(v)}`);
+        if (e.op === 'not') { if (v.tag !== 'bool') throw new RTError(line, m`Non-boolean condition`); return v.v ? FALSE : TRUE; }
+        if (!isNum(v)) throw new RTError(line, m`Type mismatch: cannot negate ${typeName(v)}`);
         return v.tag === 'int' ? int(line, -v.v) : V.real(-v.v);
       }
       case 'binary': return evalBinary(e, env);
       case 'call': {
         const sub = subs.get(e.name);
         if (!sub) return builtin(e, env);
-        if (sub.unit.kind !== 'function') throw new RTError(line, `'${e.name}' is a procedure, cannot use in expression`);
+        if (sub.unit.kind !== 'function') throw new RTError(line, m`'${e.name}' is a procedure, cannot use in expression`);
         return invoke(sub, e, env);
       }
     }
-    throw new RTError(line, 'Cannot evaluate this expression');
+    throw new RTError(line, m`Cannot evaluate this expression`);
   }
   function evalBinary(e, env) {
     const line = e.span.line, op = e.op;
     const a = evalExpr(e.left, env);
     if (op === 'and' || op === 'or') { // short-circuit: the right side runs only when it can change the answer
-      if (a.tag !== 'bool') throw new RTError(line, `Non-boolean operand for '${op}'`);
+      if (a.tag !== 'bool') throw new RTError(line, m`Non-boolean operand for '${op}'`);
       if (a.v === (op === 'or')) return a;
       const b = evalExpr(e.right, env);
-      if (b.tag !== 'bool') throw new RTError(line, `Non-boolean operand for '${op}'`);
+      if (b.tag !== 'bool') throw new RTError(line, m`Non-boolean operand for '${op}'`);
       return b;
     }
     const b = evalExpr(e.right, env);
-    const mismatch = () => new RTError(line, `Type mismatch: cannot '${op}' ${typeName(a)} and ${typeName(b)}`);
+    const mismatch = () => new RTError(line, m`Type mismatch: cannot '${op}' ${typeName(a)} and ${typeName(b)}`);
     const numeric = isNum(a) && isNum(b);
     const real = a.tag === 'real' || b.tag === 'real';
     switch (op) {
@@ -313,22 +322,22 @@ function execute(model, inputText, opts, output) {
       case '-': if (!numeric) throw mismatch(); return real ? V.real(a.v - b.v) : int(line, a.v - b.v);
       case '*': if (!numeric) throw mismatch(); return real ? V.real(a.v * b.v) : int(line, a.v * b.v);
       case '/':
-        if (a.tag === 'int' && b.tag === 'int') throw new RTError(line, "Type mismatch: 'integer / integer' not allowed — use div");
+        if (a.tag === 'int' && b.tag === 'int') throw new RTError(line, m`Type mismatch: 'integer / integer' not allowed — use div`);
         if (!numeric) throw mismatch();
-        if (b.v === 0) throw new RTError(line, 'Division by zero');
+        if (b.v === 0) throw new RTError(line, m`Division by zero`);
         return V.real(a.v / b.v);
       case 'div':
         if (!numeric) throw mismatch();
-        if (b.v === 0) throw new RTError(line, 'Division by zero');
+        if (b.v === 0) throw new RTError(line, m`Division by zero`);
         return real ? V.real(a.v / b.v) : int(line, Math.trunc(a.v / b.v)); // real div real: unconfirmed
       case 'mod':
         if (!numeric) throw mismatch();
-        if (b.v === 0) throw new RTError(line, 'Modulo by zero');
+        if (b.v === 0) throw new RTError(line, m`Modulo by zero`);
         return real ? V.real(a.v % b.v) : V.int(a.v % b.v); // truncates like div, so q * d + r = n
     }
     // comparisons
-    if (a.tag === 'struct' || b.tag === 'struct') throw new RTError(line, `Type mismatch: cannot '${op}' struct values — compare field by field`);
-    if (a.tag === 'arr' || b.tag === 'arr') throw new RTError(line, `Type mismatch: cannot '${op}' arrays — compare element by element`);
+    if (a.tag === 'struct' || b.tag === 'struct') throw new RTError(line, m`Type mismatch: cannot '${op}' struct values — compare field by field`);
+    if (a.tag === 'arr' || b.tag === 'arr') throw new RTError(line, m`Type mismatch: cannot '${op}' arrays — compare element by element`);
     if (op === '==' || op === '!=') {
       const ptr = (v) => v.tag === 'ptr' || v.tag === 'nil';
       let eq;
@@ -347,22 +356,22 @@ function execute(model, inputText, opts, output) {
   }
   function builtin(e, env) {
     const line = e.span.line;
-    if (e.name !== 'len') throw new RTError(line, `Unknown subprogram '${e.name}'`);
-    if (e.args.length !== 1) throw new RTError(line, 'len expects 1 argument');
+    if (e.name !== 'len') throw new RTError(line, m`Unknown subprogram '${e.name}'`);
+    if (e.args.length !== 1) throw new RTError(line, m`len expects 1 argument`);
     const s = evalExpr(e.args[0], env);
-    if (s.tag !== 'str') throw new RTError(line, `len expects string, got ${typeName(s)}`);
+    if (s.tag !== 'str') throw new RTError(line, m`len expects string, got ${typeName(s)}`);
     return V.int([...s.v].length);
   }
 
   // ---------- calls ----------
   function invoke(sub, e, env) {
     const line = e.span.line, u = sub.unit, name = u.name;
-    if (++depth > RECURSION_CAP) { depth--; throw new RTError(line, `Maximum recursion depth exceeded (${RECURSION_CAP})`); }
+    if (++depth > RECURSION_CAP) { depth--; throw new RTError(line, m`Maximum recursion depth exceeded (${RECURSION_CAP})`); }
     callLine = line;
     if (depth > maxDepth) maxDepth = depth;
     try {
-      if (u.badParams) throw new RTError(line, `Bad parameter list in '${name}'`);
-      if (e.args.length !== sub.params.length) throw new RTError(line, `Wrong argument count for '${name}' (expected ${sub.params.length}, got ${e.args.length})`);
+      if (u.badParams) throw new RTError(line, m`Bad parameter list in '${name}'`);
+      if (e.args.length !== sub.params.length) throw new RTError(line, m`Wrong argument count for '${name}' (expected ${sub.params.length}, got ${e.args.length})`);
       const frame = makeFrame(u);
       for (let i = 0; i < sub.params.length; i++) {
         const p = sub.params[i], a = e.args[i], label = `${name}.${p.name}`;
@@ -373,9 +382,9 @@ function execute(model, inputText, opts, output) {
         }
         // out, in/out: the parameter is the caller's own storage
         const r = refable(a) ? refOf(a, env) : null;
-        if (!r || r.strIndex !== undefined) throw new RTError(line, `Argument '${label}' is ${p.mode} — pass a variable`);
-        if (r.cell.isConst) throw new RTError(line, `Cannot pass constant '${src(a.span)}' as ${p.mode} argument`);
-        if (!T.sameType(p.type, r.cell.type)) throw new RTError(line, `Type mismatch in argument '${label}' (expected ${T.describe(p.type)}, got ${T.describe(r.cell.type)})`);
+        if (!r || r.strIndex !== undefined) throw new RTError(line, m`Argument '${label}' is ${p.mode} — pass a variable`);
+        if (r.cell.isConst) throw new RTError(line, m`Cannot pass constant '${src(a.span)}' as ${p.mode} argument`);
+        if (!T.sameType(p.type, r.cell.type)) throw new RTError(line, m`Type mismatch in argument '${label}' (expected ${T.describe(p.type)}, got ${T.describe(r.cell.type)})`);
         if (p.mode === 'out') { r.cell.val = defaultVal(r.cell.type, line); r.cell.assigned = false; }
         frame.set(p.name, { cell: r.cell, parents: r.parents });
       }
@@ -389,7 +398,7 @@ function execute(model, inputText, opts, output) {
         lastStepLine = -1;
       }
       if (u.kind !== 'function') return null;
-      if (!sig || sig.value === null) throw new RTError(line, `Function '${name}' finished without return`);
+      if (!sig || sig.value === null) throw new RTError(line, m`Function '${name}' finished without return`);
       return sig.value;
     } finally {
       depth--;
@@ -398,9 +407,9 @@ function execute(model, inputText, opts, output) {
 
   // ---------- statements ----------
   function truth(e, env, line) {
-    if (!e) throw new RTError(line, 'Missing condition');
+    if (!e) throw new RTError(line, m`Missing condition`);
     const v = evalExpr(e, env);
-    if (v.tag !== 'bool') throw new RTError(line, 'Non-boolean condition');
+    if (v.tag !== 'bool') throw new RTError(line, m`Non-boolean condition`);
     return v.v;
   }
   // returns undefined, or {value} when a return statement ran
@@ -430,7 +439,7 @@ function execute(model, inputText, opts, output) {
           if (r !== undefined) return r;
         }
       case 'repeat':
-        if (s.untilLine < 0) throw new RTError(line, "repeat without 'until'");
+        if (s.untilLine < 0) throw new RTError(line, m`repeat without 'until'`);
         for (;;) {
           tick(line);
           const r = execBlock(s.body, env, unit);
@@ -443,14 +452,14 @@ function execute(model, inputText, opts, output) {
         tick(line);
         if (s.error) throw new RTError(line, s.error);
         const a = evalExpr(s.from, env), b = evalExpr(s.to, env);
-        if (a.tag !== 'int' || b.tag !== 'int') throw new RTError(line, 'for bounds must be integers');
+        if (a.tag !== 'int' || b.tag !== 'int') throw new RTError(line, m`for bounds must be integers`);
         const v = env.get(s.name) || globals.get(s.name);
-        if (!v) throw new RTError(line, `Undeclared loop variable '${s.name}' — declare it in kamus`);
-        if (v.cell.isConst) throw new RTError(line, `Cannot assign to constant '${s.name}'`);
-        write(v, checkFits(v.cell.type, a, 'assignment to', s.name, line)); // a loop that never runs still leaves i = start
+        if (!v) throw new RTError(line, m`Undeclared loop variable '${s.name}' — declare it in kamus`);
+        if (v.cell.isConst) throw new RTError(line, m`Cannot assign to constant '${s.name}'`);
+        write(v, checkFits(v.cell.type, a, 'assign', s.name, line)); // a loop that never runs still leaves i = start
         for (let i = a.v; i <= b.v; i++) {
           tick(line);
-          write(v, checkFits(v.cell.type, V.int(i), 'assignment to', s.name, line));
+          write(v, checkFits(v.cell.type, V.int(i), 'assign', s.name, line));
           const r = execBlock(s.body, env, unit);
           if (r !== undefined) return r;
         }
@@ -486,7 +495,7 @@ function execute(model, inputText, opts, output) {
         const parts = [];
         for (const a of s.args) {
           const f = format(evalExpr(a, env));
-          if (f === null) throw new RTError(line, 'Cannot output compound value (print elements)');
+          if (f === null) throw new RTError(line, m`Cannot output compound value (print elements)`);
           parts.push(f);
         }
         emit(parts.join(' '));
@@ -495,7 +504,7 @@ function execute(model, inputText, opts, output) {
       case 'input': input(s, env); return undefined;
       case 'allocate': {
         const r = refOf(s.args[0], env), name = src(s.args[0].span);
-        if (r.cell.type.k !== 'pointer' || r.cell.temp || r.strIndex !== undefined) throw new RTError(line, `allocate expects a pointer variable '${name}'`);
+        if (r.cell.type.k !== 'pointer' || r.cell.temp || r.strIndex !== undefined) throw new RTError(line, m`allocate expects a pointer variable '${name}'`);
         const cell = newCell(r.cell.type.target, line);
         cell.heap = { id: ++heapSeq, freed: false };
         heap.push(cell);
@@ -504,43 +513,43 @@ function execute(model, inputText, opts, output) {
       }
       case 'deallocate': {
         const r = refOf(s.args[0], env), name = src(s.args[0].span);
-        if (r.cell.type.k !== 'pointer' || r.strIndex !== undefined) throw new RTError(line, `deallocate expects a pointer variable '${name}'`);
+        if (r.cell.type.k !== 'pointer' || r.strIndex !== undefined) throw new RTError(line, m`deallocate expects a pointer variable '${name}'`);
         const v = r.cell.val;
-        if (!v || v.tag !== 'ptr' || !v.cell) throw new RTError(line, 'NIL pointer dereference');
-        if (!v.cell.heap) throw new RTError(line, `Cannot deallocate '${name}' — it points to a variable, not to allocated memory`);
-        if (v.cell.heap.freed) throw new RTError(line, 'Double free of pointer');
+        if (!v || v.tag !== 'ptr' || !v.cell) throw new RTError(line, m`NIL pointer dereference`);
+        if (!v.cell.heap) throw new RTError(line, m`Cannot deallocate '${name}' — it points to a variable, not to allocated memory`);
+        if (v.cell.heap.freed) throw new RTError(line, m`Double free of pointer`);
         v.cell.heap.freed = true;
         return undefined;
       }
       case 'return':
-        if (unit.kind === 'program') throw new RTError(line, "'return' is only allowed inside a function or procedure");
+        if (unit.kind === 'program') throw new RTError(line, m`'return' is only allowed inside a function or procedure`);
         if (unit.kind === 'procedure') {
-          if (s.value) throw new RTError(line, 'Procedures do not return values');
+          if (s.value) throw new RTError(line, m`Procedures do not return values`);
           return RET_VOID;
         }
-        if (!s.value) throw new RTError(line, `return needs a value in function '${unit.name}'`);
-        return { value: checkFits(unit.sub ? unit.sub.retType : T.UNKNOWN, evalExpr(s.value, env), 'return of', unit.name, line) };
+        if (!s.value) throw new RTError(line, m`return needs a value in function '${unit.name}'`);
+        return { value: checkFits(unit.sub ? unit.sub.retType : T.UNKNOWN, evalExpr(s.value, env), 'return', unit.name, line) };
     }
-    throw new RTError(line, 'Cannot execute this line');
+    throw new RTError(line, m`Cannot execute this line`);
   }
   function assign(s, env) {
     const line = s.line;
     let v = evalExpr(s.value, env);
     const r = refable(s.target) ? refOf(s.target, env) : null;
     const name = src(s.target.span);
-    if (!r) throw new RTError(line, `Cannot assign to '${name}'`);
-    if (r.cell.isConst) throw new RTError(line, `Cannot assign to constant '${name}'`);
+    if (!r) throw new RTError(line, m`Cannot assign to '${name}'`);
+    if (r.cell.isConst) throw new RTError(line, m`Cannot assign to constant '${name}'`);
     if (r.strIndex !== undefined) { // s[i] = "x"
-      if (v.tag !== 'str' || [...v.v].length !== 1) throw new RTError(line, 'Type mismatch in string element assignment (expected single character string)');
+      if (v.tag !== 'str' || [...v.v].length !== 1) throw new RTError(line, m`Type mismatch in string element assignment (expected single character string)`);
       const chars = [...r.cell.val.v];
       chars[r.strIndex] = v.v;
       write(r, V.str(chars.join('')));
       return;
     }
     const type = r.cell.type;
-    if (type.k === 'array' || v.tag === 'arr') throw new RTError(line, 'Cannot assign array — copy element by element');
+    if (type.k === 'array' || v.tag === 'arr') throw new RTError(line, m`Cannot assign array — copy element by element`);
     if (v.tag === 'char' && type.k === 'string') v = V.str(v.v); // unconfirmed
-    write(r, clone(checkFits(type, v, 'assignment to', name, line)));
+    write(r, clone(checkFits(type, v, 'assign', name, line)));
   }
   function format(v) {
     switch (v.tag) {
@@ -586,27 +595,27 @@ function execute(model, inputText, opts, output) {
     s.args.forEach((a, i) => {
       const name = src(a.span);
       const r = refable(a) ? refOf(a, env) : null;
-      if (!r || r.strIndex !== undefined) throw new RTError(line, `Cannot input into '${name}'`);
-      if (r.cell.isConst) throw new RTError(line, `Cannot assign to constant '${name}'`);
+      if (!r || r.strIndex !== undefined) throw new RTError(line, m`Cannot input into '${name}'`);
+      if (r.cell.isConst) throw new RTError(line, m`Cannot assign to constant '${name}'`);
       const type = r.cell.type;
       const tok = type.k === 'string' && i === s.args.length - 1 ? restOfLine() : nextToken();
-      if (tok === null) throw new RTError(line, `Not enough input values for '${name}'`);
+      if (tok === null) throw new RTError(line, m`Not enough input values for '${name}'`);
       write(r, parseInput(tok, type, name, line));
     });
   }
   function parseInput(tok, type, name, line) {
-    const invalid = (what) => new RTError(line, `Invalid input '${tok}' for ${what} '${name}'`);
+    const invalid = (what) => new RTError(line, m`Invalid input '${tok}' for ${what} '${name}'`);
     switch (type.k) {
       case 'int': case 'subrange':
         if (!/^[+-]?\d+$/.test(tok)) throw invalid('integer');
-        if (!T.fitsInt(Number(tok))) throw new RTError(line, `Input '${tok}' for '${name}' is outside the integer range [${T.INT_MIN}..${T.INT_MAX}]`);
+        if (!T.fitsInt(Number(tok))) throw new RTError(line, m`Input '${tok}' for '${name}' is outside the integer range [${T.INT_MIN}..${T.INT_MAX}]`);
         return checkFits(type, V.int(parseInt(tok, 10)), 'input', name, line);
       case 'real': if (!/^[+-]?(\d+\.\d*|\d*\.\d+|\d+)$/.test(tok)) throw invalid('real'); return V.real(parseFloat(tok));
       case 'bool': if (tok !== 'true' && tok !== 'false') throw invalid('boolean'); return tok === 'true' ? TRUE : FALSE;
       case 'char': if ([...tok].length !== 1) throw invalid('char'); return V.char(tok);
       case 'string': case 'unknown': return V.str(tok);
     }
-    throw new RTError(line, `Cannot input into '${name}' (${T.describe(type)}) — read it one field or element at a time`);
+    throw new RTError(line, m`Cannot input into '${name}' (${T.describe(type)}) — read it one field or element at a time`);
   }
 
   // ---------- what the debugger shows ----------
@@ -640,7 +649,7 @@ function execute(model, inputText, opts, output) {
     }
     if (v.tag === 'ptr') {
       if (!v.cell) { out.value = 'NIL'; return out; }
-      out.value = v.cell.heap && v.cell.heap.freed ? '→ (freed)' : '→';
+      out.value = v.cell.heap && v.cell.heap.freed ? m`→ (freed)` : '→';
       if (depth < 4 && !(v.cell.heap && v.cell.heap.freed)) out.items = [view('*', v.cell, depth + 1)];
       return out;
     }
@@ -658,18 +667,18 @@ function execute(model, inputText, opts, output) {
   }
 
   // ---------- run ----------
-  if (!program) return { output, error: { line: 0, msg: 'No program block found' }, staticErrors: null, leaks: 0 };
+  if (!program) return { output, error: { line: 0, msg: m`No program block found` }, staticErrors: null, leaks: 0 };
   try {
     globals = makeFrame(program);
     calls.push({ name: program.name, kind: 'program', frame: globals, line: 0 });
     execBlock(program.body, globals, program);
   } catch (e) {
     // the JS stack can run out before RECURSION_CAP on the main thread (the worker runner has a bigger one)
-    if (e instanceof RangeError && /call stack/i.test(e.message)) throw new RTError(callLine, `Recursion too deep: ran out of stack after ${maxDepth} nested calls`);
+    if (e instanceof RangeError && /call stack/i.test(e.message)) throw new RTError(callLine, m`Recursion too deep: ran out of stack after ${maxDepth} nested calls`);
     throw e;
   }
   const leaks = heap.filter(c => !c.heap.freed).length;
-  if (leaks) emit(`Warning: ${leaks} heap allocation(s) never deallocated`);
+  if (leaks) emit(m`Warning: ${leaks} heap allocation(s) never deallocated`);
   return { output, error: null, staticErrors: null, leaks };
 }
 

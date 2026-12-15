@@ -3,6 +3,7 @@
 // function for terminal output and gets keystrokes through handleInput(data).
 'use strict';
 const { analyze } = require('./analyzer');
+const { m } = require('./messages');
 
 const RED = '\x1b[31m', DIM = '\x1b[2m', RESET = '\x1b[0m';
 const crlf = (s) => s.replace(/\r?\n/g, '\r\n');
@@ -36,9 +37,9 @@ class RunSession {
   start() {
     const errors = analyze(this.text).filter(d => d.sev === 0);
     if (errors.length) {
-      this.write(`${RED}Cannot run: ${errors.length} error(s). Fix them first (see the Problems panel).${RESET}\r\n`);
-      for (const d of errors.slice(0, 10)) this.write(`  line ${d.line + 1}: ${d.msg}\r\n`);
-      if (errors.length > 10) this.write(`  ... and ${errors.length - 10} more\r\n`);
+      this.write(`${RED}${m`Cannot run: ${errors.length} error(s). Fix them first (see the Problems panel).`}${RESET}\r\n`);
+      for (const d of errors.slice(0, 10)) this.write(`  ${m`line ${d.line + 1}: ${d.msg}`}\r\n`);
+      if (errors.length > 10) this.write(`  ${m`... and ${errors.length - 10} more`}\r\n`);
       this.onEnd({ output: [], error: null, staticErrors: errors, leaks: 0 });
       return;
     }
@@ -66,11 +67,11 @@ class RunSession {
     if (!this.running) return;
     this.running = false;
     if (result && result.error) {
-      const hint = result.error.msg.startsWith('Execution limit exceeded') ? this.limitHint : '';
-      this.write(`${RED}Runtime error at line ${result.error.line + 1}: ${result.error.msg}${hint}${RESET}\r\n`);
+      const hint = result.error.code === 'step-limit' ? this.limitHint : '';
+      this.write(`${RED}${m`Runtime error at line ${result.error.line + 1}: ${result.error.msg}`}${hint}${RESET}\r\n`);
     }
-    else if (result && result.staticErrors) this.write(`${RED}Cannot run: ${result.staticErrors.length} error(s).${RESET}\r\n`);
-    else if (result) this.write(`${DIM}--- done ---${RESET}\r\n`);
+    else if (result && result.staticErrors) this.write(`${RED}${m`Cannot run: ${result.staticErrors.length} error(s).`}${RESET}\r\n`);
+    else if (result) this.write(`${DIM}${m`--- done ---`}${RESET}\r\n`);
     this.onEnd(result);
   }
 
@@ -82,7 +83,7 @@ class RunSession {
       if (ch === '\x03') { // Ctrl+C
         this.write('^C\r\n');
         this.kill();
-        this.write(`${DIM}--- stopped ---${RESET}\r\n`);
+        this.write(`${DIM}${m`--- stopped ---`}${RESET}\r\n`);
         return;
       }
       if (ch === '\r' || ch === '\n') {
@@ -104,6 +105,11 @@ class RunSession {
   /** Debugging: go on from a pause ('step', 'over', 'out' or 'continue'). */
   resume(mode) {
     if (this.run && this.running && this.run.resume) this.run.resume(mode);
+  }
+
+  /** Debugging: stop before the next step. */
+  pause() {
+    if (this.run && this.running && this.run.pause) this.run.pause();
   }
 
   /** Debugging: the lines (0-based) to stop at. */

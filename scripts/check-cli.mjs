@@ -11,9 +11,9 @@ const cli = join(root, 'bin', 'tpseudo.js');
 
 let fails = 0;
 const ok = (cond, msg, extra = '') => { if (!cond) { fails++; console.error('FAIL:', msg, extra); } else console.log('ok:', msg); };
-const tp = (args, input = '') => {
+const tp = (args, input = '', env = {}) => {
   const [cmd, pre] = process.env.TPSEUDO_BIN ? [process.env.TPSEUDO_BIN, []] : [process.execPath, [cli]];
-  const r = spawnSync(cmd, [...pre, ...args], { cwd: root, input, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' }, timeout: 20000 });
+  const r = spawnSync(cmd, [...pre, ...args], { cwd: root, input, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', TPSEUDO_LANG: 'en', ...env }, timeout: 20000 });
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
 const show = (r) => JSON.stringify(r);
@@ -83,6 +83,18 @@ ok(r.code === 1 && r.err.includes("<stdin>:4:3: error: Duplicate declaration 'x'
 
 r = tp(['run', '-']);
 ok(r.code === 3 && r.err.includes("stdin is the program's input"), 'run - is refused', show(r));
+
+// Indonesian: --lang, TPSEUDO_LANG, or the system's locale
+r = tp(['--lang', 'id', 'samples/run/err_divzero.pseudo']);
+ok(r.code === 2 && r.err.includes('Error saat berjalan di baris 5: Pembagian dengan nol'), '--lang id', show(r));
+r = tp(['check', 'samples/bad.pseudo'], '', { TPSEUDO_LANG: 'id' });
+ok(r.code === 1 && /9 error, 2 peringatan/.test(r.err) && r.err.includes('peringatan:'), 'TPSEUDO_LANG=id', show(r));
+r = tp(['--bogus'], '', { TPSEUDO_LANG: '', LC_ALL: 'id_ID.UTF-8' });
+ok(r.code === 3 && r.err.includes('Pemakaian:'), 'an Indonesian locale', show(r));
+r = tp(['--lang=en', '--max-steps', '10', 'samples/run/run_fact.pseudo'], '', { TPSEUDO_LANG: 'id' });
+ok(r.code === 2 && r.err.includes('raise it with --max-steps'), '--lang beats TPSEUDO_LANG', show(r));
+r = tp(['--lang', 'fr', 'samples/hello.pseudo']);
+ok(r.code === 3 && r.err.includes("got 'fr'"), 'an unknown language is refused', show(r));
 
 // format: in place, --check, stdin to stdout, the fmt alias
 {

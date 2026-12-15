@@ -14,10 +14,11 @@ const readline = require('readline');
 const { analyze } = require('../lang/analyzer');
 const { format } = require('../lang/format');
 const { startRun } = require('../lang/run-worker');
+const { m, setLanguage, LANGUAGES } = require('../lang/messages');
 
 const EXIT = { OK: 0, STATIC: 1, RUNTIME: 2, USAGE: 3 };
 
-const USAGE = `Usage:
+const usage = () => m`Usage:
   tpseudo [run] <file>       check the file, then run it (input() reads stdin)
   tpseudo check <file>...    report errors and warnings without running
                              (use - as the file to check what is piped in)
@@ -29,6 +30,7 @@ Options:
   --no-check        run even when the checker finds errors
   --check           format: change nothing, list the files that need formatting
   --no-color        plain output (also when NO_COLOR is set)
+  --lang <en|id>    language of the messages (default: TPSEUDO_LANG, else the system's)
   -h, --help        show this help
   -v, --version     show the version
 
@@ -44,13 +46,17 @@ function parseArgs(argv) {
     else if (a === '--no-check') o.check = false;
     else if (a === '--check') o.checkOnly = true;
     else if (a === '--no-color') o.color = false;
-    else if (a === '--max-steps' || a.startsWith('--max-steps=')) {
+    else if (a === '--lang' || a.startsWith('--lang=')) {
+      const v = a.includes('=') ? a.slice(a.indexOf('=') + 1) : argv[++i];
+      if (!LANGUAGES.includes(v)) throw new Error(m`--lang needs one of ${LANGUAGES.join(', ')}, got '${v ?? ''}'`);
+      setLanguage(v);
+    } else if (a === '--max-steps' || a.startsWith('--max-steps=')) {
       const v = a.includes('=') ? a.slice(a.indexOf('=') + 1) : argv[++i];
       const n = Number(v);
-      if (v === undefined || !Number.isInteger(n) || n < 0) throw new Error(`--max-steps needs a whole number, got '${v ?? ''}'`);
+      if (v === undefined || !Number.isInteger(n) || n < 0) throw new Error(m`--max-steps needs a whole number, got '${v ?? ''}'`);
       o.maxSteps = n === 0 ? Infinity : n;
     } else if (a === '--') rest.push(...argv.slice(i + 1)), i = argv.length;
-    else if (a.startsWith('-') && a !== '-') throw new Error(`Unknown option '${a}'`);
+    else if (a.startsWith('-') && a !== '-') throw new Error(m`Unknown option '${a}'`);
     else rest.push(a);
   }
   if (rest[0] === 'fmt') rest[0] = 'format';
@@ -68,31 +74,38 @@ function readSource(f) {
   return buf.toString('utf8');
 }
 
+// Before any option is read: TPSEUDO_LANG, else the locale (id_ID.UTF-8 -> id).
+function systemLanguage(env) {
+  const locale = env.TPSEUDO_LANG || env.LC_ALL || env.LC_MESSAGES || env.LANG || '';
+  return /^id(?![a-z])/i.test(locale) ? 'id' : 'en';
+}
+
 function main() {
+  setLanguage(systemLanguage(process.env));
   let o;
   try { o = parseArgs(process.argv.slice(2)); }
-  catch (e) { process.stderr.write(`tpseudo: ${e.message}\n\n${USAGE}\n`); return EXIT.USAGE; }
-  if (o.help) { process.stdout.write(USAGE + '\n'); return EXIT.OK; }
+  catch (e) { process.stderr.write(`tpseudo: ${e.message}\n\n${usage()}\n`); return EXIT.USAGE; }
+  if (o.help) { process.stdout.write(usage() + '\n'); return EXIT.OK; }
   if (o.version) { process.stdout.write(require('../package.json').version + '\n'); return EXIT.OK; }
 
   const useColor = o.color ?? (!process.env.NO_COLOR && process.stderr.isTTY);
   const paint = (code) => (s) => useColor ? `\x1b[${code}m${s}\x1b[0m` : s;
   const c = { red: paint(31), yellow: paint(33), dim: paint(2), bold: paint(1) };
 
-  if (!o.files.length) { process.stderr.write(`tpseudo: no file given\n\n${USAGE}\n`); return EXIT.USAGE; }
-  if (o.cmd === 'run' && o.files.length > 1) { process.stderr.write('tpseudo: run takes one file\n'); return EXIT.USAGE; }
-  if (o.cmd === 'run' && o.files[0] === '-') { process.stderr.write("tpseudo: run needs a file — stdin is the program's input (use 'check -' to check piped code)\n"); return EXIT.USAGE; }
+  if (!o.files.length) { process.stderr.write(`tpseudo: ${m`no file given`}\n\n${usage()}\n`); return EXIT.USAGE; }
+  if (o.cmd === 'run' && o.files.length > 1) { process.stderr.write(`tpseudo: ${m`run takes one file`}\n`); return EXIT.USAGE; }
+  if (o.cmd === 'run' && o.files[0] === '-') { process.stderr.write(`tpseudo: ${m`run needs a file — stdin is the program's input (use 'check -' to check piped code)`}\n`); return EXIT.USAGE; }
 
   const sources = [];
   for (const f of o.files) {
     try { sources.push({ file: f === '-' ? '<stdin>' : f, text: readSource(f) }); }
-    catch (e) { process.stderr.write(`tpseudo: cannot read ${f}: ${e.code === 'ENOENT' ? 'no such file' : e.message}\n`); return EXIT.USAGE; }
+    catch (e) { process.stderr.write(`tpseudo: ${m`cannot read ${f}: ${e.code === 'ENOENT' ? m`no such file` : e.message}`}\n`); return EXIT.USAGE; }
   }
 
   if (o.cmd === 'format') return formatFiles(o.files, sources, o.checkOnly, c);
 
   const report = (file, d) => {
-    const kind = d.sev === 0 ? c.red('error') : c.yellow('warning');
+    const kind = d.sev === 0 ? c.red(m`error`) : c.yellow(m`warning`);
     process.stderr.write(`${c.bold(`${file}:${d.line + 1}:${d.col + 1}`)}: ${kind}: ${d.msg}\n`);
   };
 
@@ -104,8 +117,8 @@ function main() {
         if (d.sev === 0) errors++; else warnings++;
       }
     }
-    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-    process.stderr.write(errors || warnings ? `${plural(errors, 'error')}, ${plural(warnings, 'warning')}\n` : c.dim('No problems found.') + '\n');
+    const count = [errors === 1 ? m`1 error` : m`${errors} errors`, warnings === 1 ? m`1 warning` : m`${warnings} warnings`].join(', ');
+    process.stderr.write((errors || warnings ? count : c.dim(m`No problems found.`)) + '\n');
     return errors ? EXIT.STATIC : EXIT.OK;
   }
 
@@ -114,7 +127,7 @@ function main() {
     const errors = analyze(text).filter(d => d.sev === 0);
     if (errors.length) {
       for (const d of errors) report(file, d);
-      process.stderr.write(c.red(`Cannot run: ${errors.length} error(s).`) + '\n');
+      process.stderr.write(c.red(m`Cannot run: ${errors.length} error(s).`) + '\n');
       return EXIT.STATIC;
     }
   }
@@ -135,10 +148,10 @@ function formatFiles(names, sources, checkOnly, c) {
     if (out === text) return;
     changed++;
     if (checkOnly) process.stderr.write(`${file}\n`);
-    else { fs.writeFileSync(names[i], out); process.stderr.write(c.dim(`formatted ${file}`) + '\n'); }
+    else { fs.writeFileSync(names[i], out); process.stderr.write(c.dim(m`formatted ${file}`) + '\n'); }
   });
   if (checkOnly) {
-    process.stderr.write(changed ? c.yellow(`${changed} file(s) need formatting`) + '\n' : c.dim('All files are formatted.') + '\n');
+    process.stderr.write(changed ? c.yellow(m`${changed} file(s) need formatting`) + '\n' : c.dim(m`All files are formatted.`) + '\n');
     return changed ? EXIT.STATIC : EXIT.OK;
   }
   return EXIT.OK;
@@ -170,11 +183,11 @@ function run(text, o, c) {
         rl.close();
         process.stdin.destroy();
         if (result && result.error) {
-          const hint = result.error.msg.startsWith('Execution limit exceeded') ? ' — raise it with --max-steps' : '';
-          process.stderr.write(c.red(`Runtime error at line ${result.error.line + 1}: ${result.error.msg}${hint}`) + '\n');
+          const hint = result.error.code === 'step-limit' ? m` — raise it with --max-steps` : '';
+          process.stderr.write(c.red(m`Runtime error at line ${result.error.line + 1}: ${result.error.msg}` + hint) + '\n');
           resolve(EXIT.RUNTIME);
         } else if (result && result.staticErrors) {
-          process.stderr.write(c.red(`Cannot run: ${result.staticErrors.length} error(s).`) + '\n');
+          process.stderr.write(c.red(m`Cannot run: ${result.staticErrors.length} error(s).`) + '\n');
           resolve(EXIT.STATIC);
         } else resolve(EXIT.OK);
       },
@@ -182,7 +195,7 @@ function run(text, o, c) {
 
     process.once('SIGINT', () => {
       handle.kill();
-      process.stderr.write('\n' + c.dim('--- stopped ---') + '\n');
+      process.stderr.write('\n' + c.dim(m`--- stopped ---`) + '\n');
       process.exit(130);
     });
   });

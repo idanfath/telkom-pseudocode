@@ -20,15 +20,18 @@
 // the variables and waits until resume(mode) puts a command in that buffer. The breakpoints
 // live there too, so they can change while the program runs.
 'use strict';
+const { getLanguage } = require('./messages');
 
 const CHUNK_BYTES = 64 * 1024; // a longer input line crosses over in several chunks
 // shared control words: [0] 0 = worker is waiting, 1 = the last chunk of a line is ready,
 // 2 = no more input, 3 = a chunk is ready and more follow; [1] byte length of the chunk
 const WAITING = 0, READY = 1, CLOSED = 2, PART = 3;
-// debug buffer, Int32: [0] command (0 = worker is paused, else one of RESUME), [1] number of
+// debug buffer, Int32: [0] command (0 = worker is paused, else one of RESUME, or PAUSE while it
+// runs: stop before the next step), [1] number of
 // breakpoints, [2...] their 0-based lines
 const MAX_BREAKPOINTS = 1024;
 const RESUME = { step: 1, over: 2, out: 3, continue: 4 };
+const PAUSE = 5;
 const MODE = ['', 'step', 'over', 'out', 'continue'];
 
 const concat = (chunks) => {
@@ -80,7 +83,7 @@ function debugStepper({ shared, pauseAtStart }, post) {
     let breakpoint = false;
     const n = Atomics.load(dbg, 1);
     for (let i = 0; i < n && !breakpoint; i++) breakpoint = dbg[2 + i] === line;
-    const stop = breakpoint || mode === 'step' || (mode === 'over' && depth <= from) || (mode === 'out' && depth < from);
+    const stop = breakpoint || Atomics.load(dbg, 0) === PAUSE || mode === 'step' || (mode === 'over' && depth <= from) || (mode === 'out' && depth < from);
     if (!stop) return;
     Atomics.store(dbg, 0, 0);
     post({ type: 'paused', line, depth, breakpoint, frames: snapshot() });
@@ -99,7 +102,7 @@ function runOnceWith(spawn, text, input = '', opts = {}) {
     let done = false, w = null;
     const finish = (result) => { if (!done) { done = true; resolve(result); if (w) w.terminate(); } };
     try {
-      w = spawn({ text, input, opts, shared: null }, {
+      w = spawn({ text, input, opts: { lang: getLanguage(), ...opts }, shared: null }, {
         message: (m) => { if (m.type === 'done') finish(m.result); },
         failure: (msg) => finish(crash(msg)),
       });
@@ -120,7 +123,7 @@ function runOnceWith(spawn, text, input = '', opts = {}) {
  * @param {object} [opts] runProgram options, plus debug: {breakpoints?: number[], pauseAtStart?: boolean}
  *   to run under the debugger (0-based lines)
  * @returns {{sendLine: (line: string) => void, endInput: () => void, kill: () => void,
- *   resume: (mode: 'step'|'over'|'out'|'continue') => void, setBreakpoints: (lines: number[]) => void}}
+ *   pause: () => void, resume: (mode: 'step'|'over'|'out'|'continue') => void, setBreakpoints: (lines: number[]) => void}}
  */
 function startRunWith(spawn, text, handlers, opts = {}) {
   const { debug, ...runOpts } = opts;
@@ -132,7 +135,10 @@ function startRunWith(spawn, text, handlers, opts = {}) {
     list.forEach((l, i) => Atomics.store(dbg, 2 + i, l));
     Atomics.store(dbg, 1, list.length);
   };
-  if (debug) setBreakpoints(debug.breakpoints || []);
+  if (debug) {
+    Atomics.store(dbg, 0, RESUME.continue);
+    setBreakpoints(debug.breakpoints || []);
+  }
   const shared = new SharedArrayBuffer(8 + CHUNK_BYTES);
   const ctl = new Int32Array(shared, 0, 2);
   const bytes = new Uint8Array(shared, 8);
@@ -146,7 +152,7 @@ function startRunWith(spawn, text, handlers, opts = {}) {
     Atomics.store(ctl, 1, data.length);
     wake(chunks.length ? PART : READY);
   };
-  const data = { text, input: '', opts: runOpts, shared };
+  const data = { text, input: '', opts: { lang: getLanguage(), ...runOpts }, shared };
   if (debug) data.debug = { shared: dbgShared, pauseAtStart: !!debug.pauseAtStart };
   const w = spawn(data, {
     message: (m) => {
@@ -182,6 +188,16 @@ function startRunWith(spawn, text, handlers, opts = {}) {
       if (!dbg || finished) return;
       Atomics.store(dbg, 0, RESUME[mode] || RESUME.continue);
       Atomics.notify(dbg, 0);
+    },
+    /** Stop a debugged run before its next step (onPause follows). Nothing happens if it is paused already. */
+    pause() {
+      if (!dbg || finished) return;
+      // only over a running command, never over the 0 a paused worker waits on
+      for (let now = Atomics.load(dbg, 0); now !== 0 && now !== PAUSE;) {
+        const was = Atomics.compareExchange(dbg, 0, now, PAUSE);
+        if (was === now) return;
+        now = was;
+      }
     },
     setBreakpoints,
   };
